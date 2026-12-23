@@ -1,0 +1,395 @@
+import { useState, type FormEvent } from 'react'
+import {
+  ArrowLeft,
+  ArrowRight,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  KeyRound,
+  LockKeyhole,
+  Mail,
+  ShieldCheck,
+  UserRound,
+} from 'lucide-react'
+import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom'
+import { signIn, signUp, type PortalRole } from '../lib/auth-api'
+import logoUrl from '../../../assets/logo.jpg'
+
+const roleDetails: Record<
+  PortalRole,
+  { name: string; description: string; signUp: boolean }
+> = {
+  admin: {
+    name: 'Admin',
+    description: 'Sign in to manage your learning institute.',
+    signUp: false,
+  },
+  student: {
+    name: 'Student',
+    description: 'Sign in to continue learning and building your skills.',
+    signUp: true,
+  },
+  teacher: {
+    name: 'Teacher',
+    description: 'Sign in to manage your courses and support your learners.',
+    signUp: true,
+  },
+}
+
+function isPortalRole(value: string | undefined): value is PortalRole {
+  return value === 'admin' || value === 'student' || value === 'teacher'
+}
+
+function AuthPage() {
+  const { role: roleParam } = useParams()
+  const { pathname } = useLocation()
+  const navigate = useNavigate()
+  const isSignup = pathname.startsWith('/signup/')
+  const [fullName, setFullName] = useState('')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false)
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const [error, setError] = useState('')
+  const [success, setSuccess] = useState('')
+  const [loginComplete, setLoginComplete] = useState(false)
+
+  if (!isPortalRole(roleParam) || (isSignup && !roleDetails[roleParam].signUp)) {
+    return <Navigate to="/" replace />
+  }
+
+  const role = roleParam
+  const details = roleDetails[role]
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setError('')
+    setSuccess('')
+
+    if (isSignup && password !== confirmPassword) {
+      setError('Your passwords do not match. Please check and try again.')
+      return
+    }
+
+    setIsSubmitting(true)
+
+    try {
+      if (isSignup) {
+        if (role === 'admin') {
+          setError('Admin accounts are created securely by the institute.')
+          return
+        }
+
+        const response = await signUp({
+          fullName: fullName.trim(),
+          email: email.trim(),
+          password,
+          role,
+        })
+        setSuccess(response.message)
+      } else {
+        const response = await signIn({ email: email.trim(), password, role })
+        setSuccess(response.message)
+        setLoginComplete(true)
+      }
+    } catch (requestError) {
+      setError(
+        requestError instanceof Error
+          ? requestError.message
+          : 'We could not complete your request. Please try again.',
+      )
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
+
+  function resetForm() {
+    setFullName('')
+    setEmail('')
+    setPassword('')
+    setConfirmPassword('')
+    setError('')
+    setSuccess('')
+    setLoginComplete(false)
+  }
+
+  return (
+    <main className="app-shell">
+      <aside className="brand-panel">
+        <div className="brand-header">
+          <img className="brand-logo" src={logoUrl} alt="Innovexa Technologies logo" />
+          <div>
+            <p className="brand-name">INNOVEXA.LMS</p>
+            <p className="brand-caption">Innovexa Technologies</p>
+          </div>
+        </div>
+        <div className="brand-content">
+          <span className="eyebrow">
+            <span className="eyebrow-dot" />
+            Learn. Grow. Innovate.
+          </span>
+          <h1>
+            Your next
+            <br />
+            chapter starts <span>here.</span>
+          </h1>
+          <p className="brand-description">
+            Sign in to your dedicated {details.name.toLowerCase()} learning
+            experience and take the next step with Innovexa.
+          </p>
+          <ul className="brand-points">
+            <li>
+              <span className="point-icon">
+                <CheckCircle2 size={15} />
+              </span>
+              Your courses and learning space in one place
+            </li>
+            <li>
+              <span className="point-icon">
+                <ShieldCheck size={15} />
+              </span>
+              Secure access for your portal
+            </li>
+          </ul>
+        </div>
+        <div className="brand-footer">
+          <span>INNOVEXA.LMS</span>
+          <span>Innovexa Technologies</span>
+        </div>
+      </aside>
+
+      <section className="portal-panel auth-panel">
+        <div className="portal-content">
+          <div className="mobile-brand">
+            <img className="brand-logo" src={logoUrl} alt="Innovexa Technologies logo" />
+            <div>
+              <p className="brand-name">INNOVEXA.LMS</p>
+              <p className="brand-caption">Learn. Grow. Innovate.</p>
+            </div>
+          </div>
+
+          <button className="auth-back" type="button" onClick={() => navigate('/')}>
+            <ArrowLeft size={16} />
+            All portals
+          </button>
+
+          <div className="auth-card">
+            {loginComplete ? (
+              <div className="success-state" role="status" aria-live="polite">
+                <span className="success-icon">
+                  <CheckCircle2 size={26} />
+                </span>
+                <h2>You&apos;re signed in</h2>
+                <p>
+                  Authentication succeeded. The {details.name.toLowerCase()} dashboard
+                  will be added in the next development step.
+                </p>
+                <button
+                  className="submit-button"
+                  type="button"
+                  onClick={() => navigate('/')}
+                >
+                  Back to portal selection
+                  <ArrowRight size={16} />
+                </button>
+              </div>
+            ) : (
+              <>
+                <div className="auth-title-row">
+                  <span
+                    className={`portal-icon ${role === 'admin' ? 'portal-icon-admin' : role === 'teacher' ? 'portal-icon-teacher' : ''}`}
+                  >
+                    {role === 'admin' ? (
+                      <ShieldCheck size={21} />
+                    ) : role === 'teacher' ? (
+                      <KeyRound size={21} />
+                    ) : (
+                      <UserRound size={21} />
+                    )}
+                  </span>
+                  <div>
+                    <h2>
+                      {isSignup ? 'Create your account' : `${details.name} sign in`}
+                    </h2>
+                    <p>
+                      {isSignup
+                        ? `Register for the ${details.name.toLowerCase()} portal.`
+                        : details.description}
+                    </p>
+                  </div>
+                </div>
+
+                <form className="form-stack" onSubmit={handleSubmit}>
+                  {isSignup && (
+                    <div>
+                      <label className="field-label" htmlFor="fullName">
+                        Full name
+                      </label>
+                      <div className="input-wrap">
+                        <UserRound className="input-icon" size={17} />
+                        <input
+                          autoComplete="name"
+                          className="form-input"
+                          id="fullName"
+                          maxLength={120}
+                          minLength={2}
+                          onChange={(event) => setFullName(event.target.value)}
+                          placeholder="Enter your full name"
+                          required
+                          value={fullName}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="field-label" htmlFor="email">
+                      Email address
+                    </label>
+                    <div className="input-wrap">
+                      <Mail className="input-icon" size={17} />
+                      <input
+                        autoComplete="email"
+                        className="form-input"
+                        id="email"
+                        onChange={(event) => setEmail(event.target.value)}
+                        placeholder="you@example.com"
+                        required
+                        type="email"
+                        value={email}
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="field-label" htmlFor="password">
+                      Password
+                    </label>
+                    <div className="input-wrap">
+                      <LockKeyhole className="input-icon" size={17} />
+                      <input
+                        autoComplete={isSignup ? 'new-password' : 'current-password'}
+                        className="form-input password-input"
+                        id="password"
+                        minLength={8}
+                        onChange={(event) => setPassword(event.target.value)}
+                        placeholder={isSignup ? 'At least 8 characters' : 'Enter your password'}
+                        required
+                        type={showPassword ? 'text' : 'password'}
+                        value={password}
+                      />
+                      <button
+                        aria-label={showPassword ? 'Hide password' : 'Show password'}
+                        className="password-toggle"
+                        onClick={() => setShowPassword((visible) => !visible)}
+                        type="button"
+                      >
+                        {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                      </button>
+                    </div>
+                  </div>
+
+                  {isSignup && (
+                    <div>
+                      <label className="field-label" htmlFor="confirmPassword">
+                        Confirm password
+                      </label>
+                      <div className="input-wrap">
+                        <LockKeyhole className="input-icon" size={17} />
+                        <input
+                          autoComplete="new-password"
+                          className="form-input password-input"
+                          id="confirmPassword"
+                          minLength={8}
+                          onChange={(event) => setConfirmPassword(event.target.value)}
+                          placeholder="Enter your password again"
+                          required
+                          type={showConfirmPassword ? 'text' : 'password'}
+                          value={confirmPassword}
+                        />
+                        <button
+                          aria-label={
+                            showConfirmPassword
+                              ? 'Hide confirmation password'
+                              : 'Show confirmation password'
+                          }
+                          className="password-toggle"
+                          onClick={() =>
+                            setShowConfirmPassword((visible) => !visible)
+                          }
+                          type="button"
+                        >
+                          {showConfirmPassword ? (
+                            <EyeOff size={17} />
+                          ) : (
+                            <Eye size={17} />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {!isSignup && (
+                    <div className="form-meta">
+                      <span className="secure-note">
+                        <ShieldCheck size={14} />
+                        Secure {details.name.toLowerCase()} access
+                      </span>
+                    </div>
+                  )}
+
+                  {error && (
+                    <div className="notice notice-error" role="alert">
+                      <ShieldCheck size={16} />
+                      <span>{error}</span>
+                    </div>
+                  )}
+                  {success && (
+                    <div className="notice notice-success" role="status">
+                      <CheckCircle2 size={16} />
+                      <span>{success}</span>
+                    </div>
+                  )}
+
+                  <button className="submit-button" disabled={isSubmitting} type="submit">
+                    {isSubmitting
+                      ? 'Please wait...'
+                      : isSignup
+                        ? 'Create account'
+                        : 'Sign in to portal'}
+                    {!isSubmitting && <ArrowRight size={16} />}
+                  </button>
+                </form>
+
+                {details.signUp ? (
+                  <p className="auth-switch">
+                    {isSignup ? 'Already have an account?' : 'New to Innovexa?'}{' '}
+                    <Link
+                      className="form-link"
+                      onClick={resetForm}
+                      to={`/${isSignup ? 'login' : 'signup'}/${role}`}
+                    >
+                      {isSignup ? 'Sign in' : 'Create an account'}
+                    </Link>
+                  </p>
+                ) : (
+                  <p className="admin-provision-note">
+                    Admin accounts are created securely by the institute. Public admin
+                    registration is not available.
+                  </p>
+                )}
+                <p className="auth-legal">
+                  By continuing, you agree to use the INNOVEXA.LMS platform responsibly.
+                </p>
+              </>
+            )}
+          </div>
+        </div>
+      </section>
+    </main>
+  )
+}
+
+export default AuthPage
