@@ -15,24 +15,67 @@ import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-route
 import { signIn, signUp, type PortalRole } from '../lib/auth-api'
 import logoUrl from '../../../assets/logo.jpg'
 
-const roleDetails: Record<
-  PortalRole,
-  { name: string; description: string; signUp: boolean }
-> = {
+type RoleDetails = {
+  name: string
+  signUp: boolean
+  eyebrow: string
+  headline: string
+  highlight: string
+  description: string
+  signupTitle: string
+  signupDescription: string
+  points: string[]
+}
+
+const roleDetails: Record<PortalRole, RoleDetails> = {
   admin: {
     name: 'Admin',
-    description: 'Sign in to manage your learning institute.',
     signUp: false,
+    eyebrow: 'Institute administration',
+    headline: 'Lead learning',
+    highlight: 'with confidence.',
+    description: 'Sign in to manage your learning institute.',
+    signupTitle: '',
+    signupDescription: '',
+    points: [
+      'Coordinate students, teachers, and courses',
+      'Oversee programs and institute activity',
+      'Keep access secure and organized',
+    ],
   },
   student: {
     name: 'Student',
-    description: 'Sign in to continue learning and building your skills.',
     signUp: true,
+    eyebrow: 'Student learning space',
+    headline: 'Learn by building.',
+    highlight: 'Bring ideas to life.',
+    description:
+      'Sign in to continue learning and building your skills.',
+    signupTitle: 'Create your student account',
+    signupDescription:
+      'Start your app-development journey with guided lessons and hands-on projects.',
+    points: [
+      'Learn app development step by step',
+      'Practice coding through real projects',
+      'See your skills and confidence grow',
+    ],
   },
   teacher: {
     name: 'Teacher',
-    description: 'Sign in to manage your courses and support your learners.',
     signUp: true,
+    eyebrow: 'For educators and mentors',
+    headline: 'Inspire the next',
+    highlight: 'generation of builders.',
+    description:
+      'Sign in to shape courses, guide practical work, and help learners make progress.',
+    signupTitle: 'Create your teacher account',
+    signupDescription:
+      'Share your expertise and guide learners from their first lesson to finished projects.',
+    points: [
+      'Create engaging app-development lessons',
+      'Guide projects with meaningful feedback',
+      'Support learners as their skills grow',
+    ],
   },
 }
 
@@ -128,30 +171,23 @@ function AuthPage() {
         <div className="brand-content">
           <span className="eyebrow">
             <span className="eyebrow-dot" />
-            Learn. Grow. Innovate.
+            {details.eyebrow}
           </span>
           <h1>
-            Your next
+            {details.headline}
             <br />
-            chapter starts <span>here.</span>
+            <span>{details.highlight}</span>
           </h1>
-          <p className="brand-description">
-            Sign in to your dedicated {details.name.toLowerCase()} learning
-            experience and take the next step with Innovexa.
-          </p>
+          <p className="brand-description">{isSignup ? details.signupDescription : details.description}</p>
           <ul className="brand-points">
-            <li>
-              <span className="point-icon">
-                <CheckCircle2 size={15} />
-              </span>
-              Your courses and learning space in one place
-            </li>
-            <li>
-              <span className="point-icon">
-                <ShieldCheck size={15} />
-              </span>
-              Secure access for your portal
-            </li>
+            {details.points.map((point) => (
+              <li key={point}>
+                <span className="point-icon">
+                  <CheckCircle2 size={15} />
+                </span>
+                {point}
+              </li>
+            ))}
           </ul>
         </div>
         <div className="brand-footer">
@@ -211,11 +247,11 @@ function AuthPage() {
                   </span>
                   <div>
                     <h2>
-                      {isSignup ? 'Create your account' : `${details.name} sign in`}
+                      {isSignup ? details.signupTitle : `${details.name} sign in`}
                     </h2>
                     <p>
                       {isSignup
-                        ? `Register for the ${details.name.toLowerCase()} portal.`
+                        ? details.signupDescription
                         : details.description}
                     </p>
                   </div>
