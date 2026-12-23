@@ -128,17 +128,17 @@ function PortalLanding() {
             </Link>
 
             {portals.map(({ title, description, role, action, icon: Icon, className }) => (
-              <article className="portal-card" key={role}>
+              <Link className="portal-card" key={role} to={`/login/${role}`}>
                 <span className={`portal-icon portal-icon-${className}`}>
                   <Icon size={21} />
                 </span>
                 <h3>{title}</h3>
                 <p>{description}</p>
-                <Link className="portal-card-action" to={`/login/${role}`}>
+                <span className="portal-card-action">
                   <span>{action}</span>
                   <ArrowRight size={16} />
-                </Link>
-              </article>
+                </span>
+              </Link>
             ))}
           </div>
 
@@ -153,7 +153,7 @@ function PortalLanding() {
             </Link>
             .
           </p>
-          <p className="signup-note" style={{ marginTop: 7 }}>
+          <p className="signup-note signup-note-secondary">
             Admin accounts are created securely by the institute.
           </p>
         </div>
