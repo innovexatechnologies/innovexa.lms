@@ -32,7 +32,7 @@ export function requireDatabaseConfig() {
   if (!config.SUPABASE_URL || !config.SUPABASE_SERVICE_ROLE_KEY) {
     throw new HttpError(
       503,
-      'Authentication is not configured yet. Add the Supabase server credentials to backend/.env.',
+      'Authentication is not configured yet. Add SUPABASE_URL and the server-only SUPABASE_SERVICE_ROLE_KEY to backend/.env.',
     )
   }
 }
