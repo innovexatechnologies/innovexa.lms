@@ -7,6 +7,7 @@ interface VerifiedCertificate {
   is_valid: boolean
   certificate_id: string
   student_name: string
+  student_code: string | null
   course_title: string
   completion_date: string
   institute_name: string
@@ -58,6 +59,7 @@ function CertificateVerificationPage() {
         row !== null &&
         typeof row.certificate_id === 'string' &&
         typeof row.student_name === 'string' &&
+        (typeof row.student_code === 'string' || row.student_code === null) &&
         typeof row.course_title === 'string' &&
         typeof row.completion_date === 'string' &&
         typeof row.institute_name === 'string' &&
@@ -67,6 +69,7 @@ function CertificateVerificationPage() {
           is_valid: row.is_valid === true,
           certificate_id: row.certificate_id,
           student_name: row.student_name,
+          student_code: row.student_code,
           course_title: row.course_title,
           completion_date: row.completion_date,
           institute_name: row.institute_name,
@@ -98,6 +101,7 @@ function CertificateVerificationPage() {
           <dl className="approval-details">
             <div><dt>Certificate ID</dt><dd>{certificate.certificate_id}</dd></div>
             <div><dt>Student</dt><dd>{certificate.student_name}</dd></div>
+            {certificate.student_code && <div><dt>Student ID</dt><dd>{certificate.student_code}</dd></div>}
             <div><dt>Course</dt><dd>{certificate.course_title}</dd></div>
             <div><dt>Completed</dt><dd>{formatCompletionDate(certificate.completion_date)}</dd></div>
             <div><dt>Institute</dt><dd>{certificate.institute_name}</dd></div>

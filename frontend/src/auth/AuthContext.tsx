@@ -33,7 +33,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const { data, error: queryError } = await supabase
       .from('profiles')
-      .select('id, full_name, email, role, approval_status, rejection_reason')
+      .select('id, full_name, email, role, approval_status, unique_code, rejection_reason')
       .eq('id', currentSession.user.id)
       .maybeSingle()
 

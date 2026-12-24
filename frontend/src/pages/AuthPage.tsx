@@ -97,6 +97,8 @@ function AuthPage() {
   const [showPassword, setShowPassword] = useState(false)
   const [showConfirmPassword, setShowConfirmPassword] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [isResendingConfirmation, setIsResendingConfirmation] = useState(false)
+  const [canResendConfirmation, setCanResendConfirmation] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
 
@@ -118,6 +120,7 @@ function AuthPage() {
     event.preventDefault()
     setError('')
     setSuccess('')
+    setCanResendConfirmation(false)
 
     if (isSignup && password !== confirmPassword) {
       setError('Your passwords do not match. Please check and try again.')
@@ -163,13 +166,19 @@ function AuthPage() {
         }
 
         setSuccess(
-          'Your account request was submitted. Confirm your email, then wait for admin approval before accessing your dashboard. Sign in any time to check your approval status.',
+          `Your account request was created. Confirm the link sent to ${email.trim()}. Then sign in to see the Admin's latest decision. Dashboard access is available only after approval.`,
         )
       } else {
         const { data, error: signinError } = await supabase.auth.signInWithPassword({
           email: email.trim(),
           password,
         })
+        if (signinError?.code === 'email_not_confirmed') {
+          setCanResendConfirmation(true)
+          throw new Error(
+            'Confirm your email before signing in. Check your inbox and spam folder, or resend the confirmation email below.',
+          )
+        }
         if (signinError) throw signinError
 
         const signedInProfile = await refreshProfile(data.session)
@@ -205,6 +214,45 @@ function AuthPage() {
     }
   }
 
+  async function handleResendConfirmation() {
+    if (!supabase) {
+      setError(
+        'Supabase is not configured. Set the frontend environment variables and restart Vite.',
+      )
+      return
+    }
+
+    const normalizedEmail = email.trim()
+    if (!normalizedEmail) {
+      setError('Enter your email address before requesting a confirmation link.')
+      return
+    }
+
+    setIsResendingConfirmation(true)
+    setError('')
+    setSuccess('')
+    try {
+      const { error: resendError } = await supabase.auth.resend({
+        type: 'signup',
+        email: normalizedEmail,
+      })
+      if (resendError) throw resendError
+
+      setCanResendConfirmation(false)
+      setSuccess(
+        `A new confirmation link was sent to ${normalizedEmail}. Open it before signing in to check your approval status.`,
+      )
+    } catch (resendError) {
+      setError(
+        resendError instanceof Error
+          ? resendError.message
+          : 'We could not resend the confirmation email. Please try again.',
+      )
+    } finally {
+      setIsResendingConfirmation(false)
+    }
+  }
+
   function resetForm() {
     setFullName('')
     setEmail('')
@@ -212,6 +260,7 @@ function AuthPage() {
     setConfirmPassword('')
     setError('')
     setSuccess('')
+    setCanResendConfirmation(false)
   }
 
   return (
@@ -326,7 +375,12 @@ function AuthPage() {
                         autoComplete="email"
                         className="form-input"
                         id="email"
-                        onChange={(event) => setEmail(event.target.value)}
+                        onChange={(event) => {
+                          setEmail(event.target.value)
+                          setCanResendConfirmation(false)
+                          setError('')
+                          setSuccess('')
+                        }}
                         placeholder="you@example.com"
                         required
                         type="email"
@@ -421,6 +475,17 @@ function AuthPage() {
                       <span>{error}</span>
                     </div>
                   )}
+                  {!isSignup && canResendConfirmation && (
+                    <button
+                      className="auth-resend-button"
+                      disabled={isResendingConfirmation || isSubmitting}
+                      onClick={() => void handleResendConfirmation()}
+                      type="button"
+                    >
+                      <Mail size={15} />
+                      {isResendingConfirmation ? 'Sending confirmation link…' : 'Resend confirmation email'}
+                    </button>
+                  )}
                   {success && (
                     <div className="notice notice-success" role="status">
                       <CheckCircle2 size={16} />
@@ -430,7 +495,7 @@ function AuthPage() {
 
                   <button
                     className="submit-button"
-                    disabled={isSubmitting || loading}
+                    disabled={isSubmitting || isResendingConfirmation || loading}
                     type="submit"
                   >
                     {isSubmitting

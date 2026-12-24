@@ -598,6 +598,31 @@ input:focus-visible {
   text-underline-offset: 3px;
 }
 
+.auth-resend-button {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 7px;
+  padding: 0;
+  border: 0;
+  color: #1769d2;
+  background: transparent;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 680;
+}
+
+.auth-resend-button:hover:not(:disabled) {
+  color: #0d4e9f;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.auth-resend-button:disabled {
+  color: #8492a3;
+  cursor: wait;
+}
+
 .submit-button {
   display: inline-flex;
   min-height: 48px;
@@ -1550,6 +1575,10 @@ input:focus-visible {
   gap: 9px;
 }
 
+.panel-heading-actions .account-search {
+  width: 100%;
+}
+
 .segmented-control {
   display: flex;
   flex-wrap: wrap;
@@ -1669,7 +1698,13 @@ input:focus-visible {
 
 .approval-row-list {
   display: grid;
+  gap: 9px;
+  margin-top: 12px;
+}
+
+.approval-queue .approval-row-list {
   gap: 10px;
+  margin-top: 0;
 }
 
 .approval-queue {
@@ -1682,21 +1717,27 @@ input:focus-visible {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  min-width: 0;
   gap: 16px;
   margin-bottom: 13px;
 }
 
-.approval-queue-heading h3 {
-  margin: 0 0 4px;
-  color: #20364d;
-  font-size: 13px;
-  font-weight: 720;
+.approval-queue-heading > div {
+  min-width: 0;
 }
 
-.approval-queue-heading p {
+.approval-queue-title {
+  margin: 0 0 4px;
+  color: #20364d;
+  font-size: 16px;
+  font-weight: 720;
+  line-height: 1.35;
+}
+
+.approval-queue-description {
   margin: 0;
   color: #7a899a;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.5;
 }
 
@@ -1746,48 +1787,106 @@ input:focus-visible {
 }
 
 .approval-request-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 13px;
+  border: 1px solid #e8edf2;
+  border-radius: 10px;
+  background: #fcfdfe;
+}
+
+.approval-request-copy {
+  display: grid;
+  min-width: 130px;
+  gap: 4px;
+}
+
+.approval-request-copy strong {
+  color: #273b50;
+  font-size: 11px;
+}
+
+.approval-request-copy span {
+  color: #718197;
+  font-size: 10px;
+  overflow-wrap: anywhere;
+}
+
+.approval-request-copy small {
+  color: #a27113;
+  font-size: 9px;
+  text-transform: capitalize;
+}
+
+.approval-request-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 7px;
+}
+
+.small-action {
+  display: inline-flex;
+  min-height: 33px;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 7px 9px;
+  border: 1px solid #dfe7ec;
+  border-radius: 8px;
+  color: #52657b;
+  background: #fff;
+  cursor: pointer;
+  font-size: 10px;
+  font-weight: 690;
+}
+
+.account-approval-card {
   display: grid;
   grid-template-columns: minmax(200px, 0.9fr) minmax(0, 1.4fr);
   align-items: center;
   gap: 22px;
   padding: 17px 18px;
-  border: 1px solid #e4eaf0;
+  border-color: #e4eaf0;
   border-radius: 12px;
   background: #fff;
   box-shadow: 0 3px 10px rgba(18, 42, 68, 0.025);
 }
 
-.approval-request-copy {
-  display: grid;
+.account-approval-copy {
   min-width: 0;
   gap: 7px;
 }
 
-.approval-request-identity {
+.account-approval-identity {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
 }
 
-.approval-request-copy strong {
+.account-approval-copy strong {
   color: #20364d;
   font-size: 13px;
   font-weight: 700;
 }
 
-.approval-request-email {
+.account-approval-copy .account-approval-email {
   color: #718197;
   font-size: 11px;
-  overflow-wrap: anywhere;
 }
 
-.approval-request-submitted {
+.account-approval-copy .account-approval-submitted {
   color: #96a2b1;
   font-size: 10px;
 }
 
-.approval-request-status {
+.account-approval-copy .account-approval-status {
+  display: inline-flex;
+  align-items: center;
   padding: 4px 8px;
   border-radius: 999px;
   color: #8a6013;
@@ -1796,28 +1895,52 @@ input:focus-visible {
   font-weight: 700;
 }
 
-.approval-request-actions {
+.account-approval-actions {
   display: grid;
-  grid-template-columns: auto minmax(180px, 1fr) auto;
-  align-items: center;
-  gap: 9px;
+  grid-template-columns: minmax(240px, 1fr) auto;
+  align-items: end;
+  gap: 16px;
   min-width: 0;
 }
 
-.small-action {
-  display: inline-flex;
-  min-height: 40px;
-  align-items: center;
-  justify-content: center;
+.account-approval-actions .approval-reason-field {
+  display: grid;
+  min-width: 0;
   gap: 7px;
-  padding: 9px 13px;
-  border: 1px solid #dfe7ec;
-  border-radius: 9px;
-  color: #52657b;
-  background: #fff;
-  cursor: pointer;
+}
+
+.approval-reason-heading {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.approval-reason-heading strong {
+  color: #40566d;
   font-size: 11px;
-  font-weight: 690;
+  font-weight: 700;
+}
+
+.approval-reason-heading small {
+  color: #8492a3;
+  font-size: 10px;
+}
+
+.approval-decision-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 9px;
+  padding-bottom: 1px;
+}
+
+.account-approval-actions .small-action {
+  min-height: 44px;
+  gap: 7px;
+  padding: 10px 15px;
+  border-radius: 9px;
+  font-size: 12px;
   white-space: nowrap;
 }
 
@@ -1833,7 +1956,7 @@ input:focus-visible {
   background: #fff7f6;
 }
 
-.rejection-reason-input,
+.account-rejection-field,
 .dashboard-form input,
 .dashboard-form select,
 .dashboard-form textarea,
@@ -1851,12 +1974,16 @@ input:focus-visible {
   font-size: 10px;
 }
 
-.rejection-reason-input {
+.account-approval-actions .account-rejection-field {
+  display: block;
   width: 100%;
   min-width: 0;
-  min-height: 40px;
-  padding-inline: 12px;
-  font-size: 11px;
+  min-height: 84px;
+  padding: 10px 12px;
+  resize: vertical;
+  color: #273b50;
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 .dashboard-form input:focus,
@@ -1866,7 +1993,7 @@ input:focus-visible {
 .inline-category-form input:focus,
 .course-filter-bar select:focus,
 .profile-editor input:focus,
-.rejection-reason-input:focus {
+.account-rejection-field:focus {
   border-color: #55a8c3;
   box-shadow: 0 0 0 3px rgba(19, 184, 166, 0.1);
 }
@@ -2106,6 +2233,65 @@ input:focus-visible {
   grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
 }
 
+.course-tool-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.course-enrollment-manager {
+  display: grid;
+  gap: 12px;
+  margin: 0 0 17px;
+  padding: 14px;
+  border: 1px solid #e6edf2;
+  border-radius: 11px;
+  background: #f9fbfc;
+}
+
+.course-enrollment-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+  align-items: end;
+  gap: 10px;
+}
+
+.course-enrollment-list {
+  display: grid;
+  gap: 8px;
+}
+
+.course-enrollment-list > span {
+  color: #8190a2;
+  font-size: 11px;
+}
+
+.course-enrollment-list article {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid #e5ebf0;
+  border-radius: 9px;
+  background: #fff;
+}
+
+.course-enrollment-list article > div {
+  display: grid;
+  gap: 3px;
+}
+
+.course-enrollment-list strong {
+  color: #30485d;
+  font-size: 11px;
+}
+
+.course-enrollment-list article span {
+  color: #8190a2;
+  font-size: 9px;
+}
+
 .course-tool-heading {
   display: grid;
   grid-column: 1 / -1;
@@ -2214,6 +2400,51 @@ input:focus-visible {
   gap: 14px;
 }
 
+.course-collections {
+  display: grid;
+  gap: 28px;
+}
+
+.course-collection {
+  display: grid;
+  gap: 12px;
+}
+
+.course-collection + .course-collection {
+  margin-top: 28px;
+}
+
+.course-collection-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.course-collection-heading h2 {
+  margin: 0;
+  color: #21364c;
+  font-size: 15px;
+}
+
+.course-collection-heading p {
+  margin: 4px 0 0;
+  color: #77879a;
+  font-size: 11px;
+}
+
+.course-collection-heading > span {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  border-radius: 50%;
+  color: #087f79;
+  background: #e8f6f4;
+  font-size: 12px;
+  font-weight: 700;
+}
+
 .course-learner-card {
   display: flex;
   min-height: 200px;
@@ -2260,6 +2491,36 @@ input:focus-visible {
   margin-top: auto;
 }
 
+.account-search {
+  display: flex;
+  min-width: min(245px, 100%);
+  min-height: 38px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 11px;
+  border: 1px solid #dfe7ed;
+  border-radius: 9px;
+  color: #8291a0;
+  background: #fff;
+}
+
+.account-search:focus-within {
+  border-color: #62bcb5;
+  box-shadow: 0 0 0 3px rgba(19, 145, 139, 0.1);
+}
+
+.account-search input {
+  width: 100%;
+  min-width: 0;
+  min-height: 34px;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  color: #273c50;
+  background: transparent;
+  font-size: 11px;
+}
+
 .profile-editor {
   display: grid;
   max-width: 560px;
@@ -2301,12 +2562,12 @@ input:focus-visible {
     font-size: 47px;
   }
 
-  .approval-request-card {
+  .account-approval-card {
     grid-template-columns: minmax(0, 1fr);
     gap: 13px;
   }
 
-  .approval-request-actions {
+  .account-approval-actions {
     width: 100%;
   }
 }
@@ -2452,6 +2713,10 @@ input:focus-visible {
     .dashboard-bottom-grid {
       grid-template-columns: 1fr;
     }
+
+    .course-enrollment-form {
+      grid-template-columns: 1fr;
+    }
   }
 
   @media (max-width: 560px) {
@@ -2525,33 +2790,29 @@ input:focus-visible {
       flex-direction: column;
     }
 
-    .approval-request-card {
+    .account-approval-card {
       align-items: flex-start;
       grid-template-columns: minmax(0, 1fr);
     }
 
-    .approval-request-actions {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+    .account-approval-actions {
+      grid-template-columns: minmax(0, 1fr);
       width: 100%;
     }
 
-    .approval-request-actions .rejection-reason-input {
-      grid-column: 1 / -1;
+    .approval-reason-field {
+      grid-column: 1;
       grid-row: 1;
     }
 
-    .approval-request-actions .small-action-approve {
+    .approval-decision-actions {
       grid-column: 1;
       grid-row: 2;
-    }
-
-    .approval-request-actions .small-action-reject {
-      grid-column: 2;
-      grid-row: 2;
-    }
-
-    .approval-request-actions .small-action {
       width: 100%;
+    }
+
+    .approval-decision-actions .small-action {
+      flex: 1;
     }
 
     .dashboard-form {

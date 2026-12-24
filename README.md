@@ -11,9 +11,12 @@ Responsive role-based LMS for App Development training. The active application u
 
 1. Create a Supabase project.
 2. Open the Supabase **SQL Editor** and run the complete [`database/schema.sql`](./database/schema.sql) file.
-3. In **Authentication → URL Configuration**, set the local Site URL to `http://localhost:5173` and allow the redirect URL `http://localhost:5173/reset-password` (add your deployed URLs when hosting).
-4. Copy `frontend/.env.example` to `frontend/.env.local` and set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. These are public client values. **Never** use a service-role or `sb_secret_` key in a `VITE_*` variable.
-5. In `frontend/`, run `npm install`, then `npm run dev`. Open the Vite URL shown in the terminal.
+   This creates the full LMS database.
+3. Run the complete [`database/lms_management_schema.sql`](./database/lms_management_schema.sql) file in the Supabase **SQL Editor**.
+   This management migration adds the permanent `INX-STU-####` / `INX-TCH-####` ID trigger, direct `courses.teacher_id` assignment, enrollment uniqueness, and safe Admin deletion/RLS support. Run it after `database/schema.sql` and re-run it after updating the app.
+4. In **Authentication → URL Configuration**, set the local Site URL to `http://localhost:5173` and allow the redirect URL `http://localhost:5173/reset-password` (add your deployed URLs when hosting). Keep Email confirmation enabled so users verify their address before signing in.
+5. Copy `frontend/.env.example` to `frontend/.env.local` and set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. These are public client values. **Never** use a service-role or `sb_secret_` key in a `VITE_*` variable.
+6. In `frontend/`, run `npm install`, then `npm run dev`. Open the Vite URL shown in the terminal.
 
 Vite reads `frontend/.env.local` at startup. Restart the dev server after changing it. Do not use VS Code Live Server for this React/Vite application.
 
@@ -38,12 +41,13 @@ Verify exactly one row was updated. Store the Admin password securely; it cannot
 
 ## Account approval
 
-Public signup accepts only Student or Teacher as a requested role. The database trigger creates those profiles as `pending`; profile approval is separate from course enrollment approval. The Admin Students and Teachers pages approve or reject requests. Pending users see their own status page; rejected accounts remain blocked from portal data. An Admin can create an already-approved Student or Teacher with the `admin-create-user` Edge Function.
+Public signup accepts only Student or Teacher as a requested role. The database trigger creates those profiles as `pending`; profile approval is separate from course enrollment approval. Users must first confirm the email sent by Supabase. An unconfirmed sign-in shows a resend-confirmation action; after confirmation, signing in routes approved users to their role dashboard, pending users to their status page, and rejected users to their rejection reason. The Admin Students and Teachers pages approve or reject requests. Pending and rejected accounts remain blocked from portal data. An Admin can create an already-approved Student or Teacher with the `admin-create-user` Edge Function.
 
 Deploy the function with the Supabase CLI from the repository root:
 
 ```powershell
 supabase functions deploy admin-create-user
+supabase functions deploy admin-delete-user
 ```
 
 The hosted Supabase Edge Function supplies `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `SUPABASE_SERVICE_ROLE_KEY`; configure `FRONTEND_ORIGIN` for the deployed application as needed. The service-role key remains server-side. Do not add it to frontend env files or source control.
@@ -59,6 +63,10 @@ Implemented: Supabase Auth signup/login/password recovery/logout, role and appro
 Calendar is no longer exposed in the portal navigation. Its database table and policies remain in the schema so existing calendar data is not deleted.
 
 If the schema was already installed, re-run [`database/schema.sql`](./database/schema.sql) after updating the app. The idempotent script adds certificate completion-audit fields, backfills existing certificate records, and installs server-side checks for approved learners and course enrollments.
+
+## Multi-course identities and assignments
+
+Each approved Student or Teacher keeps one Auth account and receives one immutable sequential `unique_code` (`INX-STU-0001` or `INX-TCH-0001`). That ID is assigned when the profile is approved and is shared across all courses. Students enroll in multiple courses through `enrollments`; each student/course pair is unique. A Teacher can teach multiple courses through `courses.teacher_id`, with one assigned teacher per course. No `course_teachers` table is used. The migration carries forward a legacy course assignment only when exactly one instructor was assigned; courses with multiple legacy instructors are left unassigned for an Admin to review. The legacy `course_instructors` table is retained but locked down rather than deleted.
 
 Still required before describing the LMS as complete: gradebook aggregation, coding-exercise execution, notification/read-state UX, and full institute-settings management. Some administrative editing and course-catalog workflows also remain. The SQL schema includes tables/policies for unfinished areas, but schema coverage does not mean those end-user workflows are complete. No live Supabase SQL/RLS or Edge Function workflow has been validated in this workspace.
 

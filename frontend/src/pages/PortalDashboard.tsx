@@ -22,8 +22,10 @@ import {
   Menu,
   NotebookTabs,
   Plus,
+  Search,
   Settings,
   ShieldCheck,
+  Trash2,
   Users,
   Video,
   X,
@@ -49,8 +51,14 @@ interface NavItem {
 
 type Row = Record<string, unknown>
 type Category = { id: string; name: string }
-type CourseChoice = { id: string; title: string; category_id: string; status: string }
-type TeacherChoice = { id: string; full_name: string; email: string }
+type CourseChoice = {
+  id: string
+  title: string
+  category_id: string
+  status: string
+  teacher_id: string | null
+}
+type TeacherChoice = { id: string; full_name: string; email: string; unique_code: string | null }
 type Metric = { label: string; value: number | null; icon: LucideIcon; tone: string }
 
 const navigation: Record<PortalRole, NavItem[]> = {
@@ -87,6 +95,7 @@ const navigation: Record<PortalRole, NavItem[]> = {
   student: [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { id: 'my-courses', label: 'My Courses', icon: BookOpen },
+    { id: 'course-catalog', label: 'Course Catalog', icon: BookOpenCheck },
     { id: 'video-lectures', label: 'Video Lectures', icon: Video },
     { id: 'coding-classroom', label: 'Coding Classroom', icon: Code2 },
     { id: 'programming-notes', label: 'Programming Notes', icon: NotebookTabs },
@@ -104,6 +113,12 @@ const navigation: Record<PortalRole, NavItem[]> = {
 }
 
 const courseScopedSections = new Set([
+  'video-lectures',
+  'coding-lessons',
+  'coding-classroom',
+  'programming-notes',
+  'study-materials',
+  'coding-exercises',
   'assignments',
   'projects',
   'my-projects',
@@ -140,7 +155,10 @@ function displayCell(value: unknown): string {
   if (Array.isArray(value)) return value.length ? `${value.length} file(s)` : '—'
   if (isRow(value)) {
     const preferred = value.title ?? value.full_name ?? value.name ?? value.status
-    return typeof preferred === 'string' ? preferred : '—'
+    if (typeof preferred !== 'string') return '—'
+    return typeof value.unique_code === 'string'
+      ? `${preferred} · ${value.unique_code}`
+      : preferred
   }
   return '—'
 }
@@ -165,6 +183,17 @@ function formatDateValue(value: unknown) {
   }).format(parsed)
 }
 
+function courseIdForRow(row: Row): string {
+  if (typeof row.course_id === 'string') return row.course_id
+  for (const key of ['project', 'assignment', 'module']) {
+    const relation = row[key]
+    if (isRow(relation) && typeof relation.course_id === 'string') {
+      return relation.course_id
+    }
+  }
+  return ''
+}
+
 function filterCourseRows(
   data: Row[],
   categoryId: string,
@@ -172,12 +201,12 @@ function filterCourseRows(
   courses: CourseChoice[],
 ) {
   let filtered = data
-  if (courseId !== 'all') filtered = filtered.filter((row) => row.course_id === courseId)
+  if (courseId !== 'all') filtered = filtered.filter((row) => courseIdForRow(row) === courseId)
   if (categoryId !== 'all') {
     const allowedIds = new Set(
       courses.filter((course) => course.category_id === categoryId).map((course) => course.id),
     )
-    filtered = filtered.filter((row) => allowedIds.has(String(row.course_id)))
+    filtered = filtered.filter((row) => allowedIds.has(courseIdForRow(row)))
   }
   return filtered
 }
@@ -189,11 +218,13 @@ function roleHome(role: PortalRole) {
 function sectionDescription(role: PortalRole, section: string) {
   if (section === 'students') return 'Review student applications and manage learner access.'
   if (section === 'teachers') return 'Review teacher applications and manage teaching access.'
-  if (section === 'courses' || section === 'my-courses') {
+  if (section === 'courses' || section === 'my-courses' || section === 'course-catalog') {
     return role === 'teacher'
       ? 'Explore the courses assigned to you and manage their learning content.'
       : role === 'student'
-        ? 'Continue learning in your enrolled courses or discover available programs.'
+        ? section === 'course-catalog'
+          ? 'Browse published programs and request enrollment with your existing account.'
+          : 'Continue learning in your approved course enrollments.'
         : 'Build your training catalog, assign instructors, and publish courses.'
   }
   if (section === 'enrollments') return 'Review requests for access to published courses.'
@@ -268,6 +299,10 @@ function sectionEmptyState(role: PortalRole, section: string, selectedStatus = '
       description: role === 'teacher'
         ? 'Courses assigned by an administrator will appear here.'
         : 'Approved course enrollments will appear here.',
+    },
+    'course-catalog': {
+      title: 'No published courses yet',
+      description: 'Published courses will appear here when they are available to students.',
     },
     courses: {
       title: 'Your course catalog is ready to grow',
@@ -401,6 +436,7 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
   const [selectedCategory, setSelectedCategory] = useState('all')
   const [selectedCourse, setSelectedCourse] = useState('all')
   const [selectedStatus, setSelectedStatus] = useState('pending')
+  const [recordSearch, setRecordSearch] = useState('')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -415,9 +451,10 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
   const [courseDescription, setCourseDescription] = useState('')
   const [courseCategory, setCourseCategory] = useState('')
   const [newCategoryName, setNewCategoryName] = useState('')
-  const [assignmentCourseId, setAssignmentCourseId] = useState('')
-  const [assignmentTeacherId, setAssignmentTeacherId] = useState('')
   const [enrollmentStatus, setEnrollmentStatus] = useState<Record<string, string>>({})
+  const [userDeleteTarget, setUserDeleteTarget] = useState<Row | null>(null)
+  const [userDeleteError, setUserDeleteError] = useState('')
+  const [deletingUser, setDeletingUser] = useState(false)
 
   const role = profile.role
   const items = navigation[role]
@@ -441,12 +478,12 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
       supabase.from('course_categories').select('id, name').order('name'),
       supabase
         .from('courses')
-        .select('id, title, category_id, status')
+        .select('id, title, category_id, status, teacher_id')
         .order('title'),
       profile.role === 'admin'
         ? supabase
             .from('profiles')
-            .select('id, full_name, email')
+            .select('id, full_name, email, unique_code')
             .eq('role', 'teacher')
             .eq('approval_status', 'approved')
             .order('full_name')
@@ -466,12 +503,14 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
         typeof row.id === 'string' &&
         typeof row.title === 'string' &&
         typeof row.category_id === 'string' &&
-        typeof row.status === 'string'
+        typeof row.status === 'string' &&
+        (typeof row.teacher_id === 'string' || row.teacher_id === null)
           ? [{
               id: row.id,
               title: row.title,
               category_id: row.category_id,
               status: row.status,
+              teacher_id: row.teacher_id,
             }]
           : [],
       )
@@ -492,7 +531,8 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
           item.id === next?.id &&
           item.title === next.title &&
           item.category_id === next.category_id &&
-          item.status === next.status
+          item.status === next.status &&
+          item.teacher_id === next.teacher_id
         )
       })
         ? previous
@@ -502,8 +542,14 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
       rowsFrom(teacherResult.data).flatMap((row) =>
         typeof row.id === 'string' &&
         typeof row.full_name === 'string' &&
-        typeof row.email === 'string'
-          ? [{ id: row.id, full_name: row.full_name, email: row.email }]
+        typeof row.email === 'string' &&
+        (typeof row.unique_code === 'string' || row.unique_code === null)
+          ? [{
+              id: row.id,
+              full_name: row.full_name,
+              email: row.email,
+              unique_code: row.unique_code,
+            }]
           : [],
       ),
     )
@@ -563,8 +609,8 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
       const [courseCount, assignmentCount, submissionCount] = await Promise.all([
         count(
           supabase
-            .from('course_instructors')
-            .select('course_id', { count: 'exact', head: true })
+            .from('courses')
+            .select('id', { count: 'exact', head: true })
             .eq('teacher_id', currentProfile.id),
         ),
         count(supabase.from('assignments').select('id', { count: 'exact', head: true })),
@@ -611,65 +657,68 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
     if (section === 'students' || section === 'teachers') {
       result = await supabase
         .from('profiles')
-        .select('id, full_name, email, role, approval_status, rejection_reason, created_at')
+        .select('id, full_name, email, role, approval_status, unique_code, rejection_reason, created_at')
         .eq('role', section === 'students' ? 'student' : 'teacher')
         .order('created_at', { ascending: false })
-    } else if (section === 'courses' || section === 'my-courses') {
+    } else if (section === 'courses' || section === 'my-courses' || section === 'course-catalog') {
       if (role === 'teacher') {
-        const assigned = await supabase
-          .from('course_instructors')
-          .select('course_id')
-          .eq('teacher_id', profile.id)
-        if (assigned.error) throw assigned.error
-        const ids = rowsFrom(assigned.data)
-          .map((row) => row.course_id)
-          .filter((id): id is string => typeof id === 'string')
-        if (ids.length === 0) {
-          setRows([])
-          return
-        }
         result = await supabase
           .from('courses')
-          .select('id, title, status, duration_hours, category:course_categories(name)')
-          .in('id', ids)
+          .select('id, title, status, duration_hours, category_id, teacher_id, category:course_categories(name)')
+          .eq('teacher_id', profile.id)
           .order('title')
       } else if (role === 'student') {
-        const available = await supabase
-          .from('courses')
-          .select('id, title, status, duration_hours, category_id, category:course_categories(name)')
-          .eq('status', 'published')
-          .order('title')
-        if (available.error) throw available.error
         const mine = await supabase
           .from('enrollments')
           .select('course_id, status')
           .eq('student_id', profile.id)
         if (mine.error) throw mine.error
-        const statusByCourse = new Map(
-          rowsFrom(mine.data)
-            .filter(
-              (enrollment) =>
-                typeof enrollment.course_id === 'string' &&
-                typeof enrollment.status === 'string',
-            )
-            .map((enrollment) => [
-              enrollment.course_id as string,
-              enrollment.status as string,
-            ]),
+        const myEnrollments = rowsFrom(mine.data)
+        const statusByCourse = Object.fromEntries(
+          myEnrollments.flatMap((enrollment) =>
+            typeof enrollment.course_id === 'string' && typeof enrollment.status === 'string'
+              ? [[enrollment.course_id, enrollment.status]]
+              : [],
+          ),
         )
-        setEnrollmentStatus(Object.fromEntries(statusByCourse))
+        setEnrollmentStatus(statusByCourse)
+        if (section === 'my-courses') {
+          const approvedCourseIds = myEnrollments
+            .filter((enrollment) => enrollment.status === 'approved')
+            .flatMap((enrollment) =>
+              typeof enrollment.course_id === 'string' ? [enrollment.course_id] : [],
+            )
+          if (!approvedCourseIds.length) {
+            setRows([])
+            return
+          }
+          const enrolled = await supabase
+            .from('courses')
+            .select('id, title, status, duration_hours, category_id, teacher_id, category:course_categories(name)')
+            .in('id', approvedCourseIds)
+            .order('title')
+          if (enrolled.error) throw enrolled.error
+          setRows(rowsFrom(enrolled.data))
+          return
+        }
+        const available = await supabase
+          .from('courses')
+          .select('id, title, status, duration_hours, category_id, teacher_id, category:course_categories(name)')
+          .eq('status', 'published')
+          .order('title')
+        if (available.error) throw available.error
         setRows(rowsFrom(available.data))
         return
       } else {
         result = await supabase
           .from('courses')
-          .select('id, title, status, duration_hours, category:course_categories(name)')
+          .select('id, title, status, duration_hours, category_id, teacher_id, category:course_categories(name), teacher:profiles!courses_teacher_id_fkey(full_name,unique_code)')
           .order('created_at', { ascending: false })
       }
     } else if (section === 'enrollments') {
       result = await supabase
         .from('enrollments')
-        .select('id, course_id, student_id, status, requested_at, student:profiles!enrollments_student_id_fkey(full_name,email), course:courses(title)')
+        .select('id, course_id, student_id, status, requested_at, student:profiles!enrollments_student_id_fkey(full_name,email,unique_code), course:courses(title)')
         .order('requested_at', { ascending: false })
     } else if (section === 'lessons-modules') {
       result = await supabase
@@ -760,13 +809,13 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
     } else if (section === 'student-submissions') {
       const assignmentSubmissions = await supabase
         .from('submissions')
-        .select('id, student_id, status, submitted_at, score, feedback, file_paths, text_response, assignment:assignments(title,total_marks,course_id,course:courses(title)), student:profiles!submissions_student_id_fkey(full_name,email)')
+        .select('id, student_id, status, submitted_at, score, feedback, file_paths, text_response, assignment:assignments(title,total_marks,course_id,course:courses(title)), student:profiles!submissions_student_id_fkey(full_name,email,unique_code)')
         .in('status', ['submitted', 'late', 'returned'])
         .order('submitted_at', { ascending: false })
       if (assignmentSubmissions.error) throw assignmentSubmissions.error
       const projectSubmissions = await supabase
         .from('project_submissions')
-        .select('id, student_id, status, submitted_at, score, feedback, file_paths, description, project:projects(title,total_marks,course_id,course:courses(title)), student:profiles!project_submissions_student_id_fkey(full_name,email)')
+        .select('id, student_id, status, submitted_at, score, feedback, file_paths, description, project:projects(title,total_marks,course_id,course:courses(title)), student:profiles!project_submissions_student_id_fkey(full_name,email,unique_code)')
         .in('status', ['submitted', 'late', 'returned'])
         .order('submitted_at', { ascending: false })
       if (projectSubmissions.error) throw projectSubmissions.error
@@ -817,24 +866,24 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
     } else if (section === 'results-gradebook' || section === 'my-results') {
       result = await supabase
         .from('results')
-        .select('id, student_id, course_id, assignment_marks, project_marks, quiz_marks, exam_marks, total_marks, maximum_marks, percentage, grade, feedback, course:courses(title), student:profiles!results_student_id_fkey(full_name)')
+        .select('id, student_id, course_id, assignment_marks, project_marks, quiz_marks, exam_marks, total_marks, maximum_marks, percentage, grade, feedback, course:courses(title), student:profiles!results_student_id_fkey(full_name,unique_code)')
         .order('updated_at', { ascending: false })
       if (role === 'student') {
         result = await supabase
           .from('results')
-          .select('id, course_id, assignment_marks, project_marks, quiz_marks, exam_marks, total_marks, maximum_marks, percentage, grade, feedback, course:courses(title)')
+          .select('id, student_id, course_id, assignment_marks, project_marks, quiz_marks, exam_marks, total_marks, maximum_marks, percentage, grade, feedback, course:courses(title), student:profiles!results_student_id_fkey(full_name,unique_code)')
           .eq('student_id', profile.id)
           .order('updated_at', { ascending: false })
       }
     } else if (section === 'certificates') {
       result = await supabase
         .from('certificates')
-        .select('id, certificate_id, student_id, course_id, completion_date, institute_name, signature_name, status, issued_at, completion_confirmed_at, revoked_at, revoke_reason, course:courses(title), student:profiles!certificates_student_id_fkey(full_name)')
+        .select('id, certificate_id, student_id, course_id, completion_date, institute_name, signature_name, status, issued_at, completion_confirmed_at, revoked_at, revoke_reason, course:courses(title), student:profiles!certificates_student_id_fkey(full_name,unique_code)')
         .order('issued_at', { ascending: false })
       if (role === 'student') {
         result = await supabase
           .from('certificates')
-          .select('id, certificate_id, course_id, completion_date, institute_name, signature_name, status, issued_at, course:courses(title)')
+          .select('id, certificate_id, course_id, completion_date, institute_name, signature_name, status, issued_at, course:courses(title), student:profiles!certificates_student_id_fkey(full_name,unique_code)')
           .eq('student_id', profile.id)
           .order('issued_at', { ascending: false })
       }
@@ -852,7 +901,7 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
     } else if (section === 'profile' || section === 'my-profile') {
       result = await supabase
         .from('profiles')
-        .select('id, full_name, email, role, approval_status, created_at')
+        .select('id, full_name, email, role, approval_status, unique_code, created_at')
         .eq('id', profile.id)
         .maybeSingle()
       if (result.error) throw result.error
@@ -896,16 +945,7 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
     }
 
     if (selectedCourse !== 'all' && courseScopedSections.has(section)) {
-      nextRows = nextRows.filter((row) => {
-        const courseId = typeof row.course_id === 'string'
-          ? row.course_id
-          : isRow(row.project) && typeof row.project.course_id === 'string'
-            ? row.project.course_id
-            : isRow(row.assignment) && typeof row.assignment.course_id === 'string'
-              ? row.assignment.course_id
-              : ''
-        return courseId === selectedCourse
-      })
+      nextRows = nextRows.filter((row) => courseIdForRow(row) === selectedCourse)
     }
     if (
       selectedCategory !== 'all' &&
@@ -916,16 +956,7 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
           .filter((course) => course.category_id === selectedCategory)
           .map((course) => course.id),
       )
-      nextRows = nextRows.filter((row) => {
-        const courseId = typeof row.course_id === 'string'
-          ? row.course_id
-          : isRow(row.project) && typeof row.project.course_id === 'string'
-            ? row.project.course_id
-            : isRow(row.assignment) && typeof row.assignment.course_id === 'string'
-              ? row.assignment.course_id
-              : ''
-        return validCourseIds.has(courseId)
-      })
+      nextRows = nextRows.filter((row) => validCourseIds.has(courseIdForRow(row)))
     }
     setRows(nextRows)
   }, [section, role, profile, selectedCourse, selectedCategory, courses])
@@ -980,33 +1011,6 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
     await refresh()
   }
 
-  async function assignTeacher(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!supabase || !assignmentCourseId || !assignmentTeacherId) {
-      setError('Choose both a course and an approved teacher.')
-      return
-    }
-    setSaving(true)
-    setError('')
-    const { error: assignmentError } = await supabase
-      .from('course_instructors')
-      .insert({
-        course_id: assignmentCourseId,
-        teacher_id: assignmentTeacherId,
-        assigned_by: profile.id,
-      })
-    setSaving(false)
-    if (assignmentError) {
-      setError(
-        assignmentError.code === '23505'
-          ? 'This teacher is already assigned to that course.'
-          : assignmentError.message,
-      )
-      return
-    }
-    setNotice('Teacher assigned to the course.')
-  }
-
   async function createManagedUser(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!supabase || (section !== 'students' && section !== 'teachers')) return
@@ -1029,6 +1033,40 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
     setNotice(`${section === 'students' ? 'Student' : 'Teacher'} account created and approved.`)
     closeUserForm()
     await refresh()
+  }
+
+  function requestUserDeletion(row: Row) {
+    if (typeof row.id !== 'string' || (row.role !== 'student' && row.role !== 'teacher')) {
+      setError('This account cannot be deleted from user management.')
+      return
+    }
+    setUserDeleteError('')
+    setUserDeleteTarget(row)
+  }
+
+  async function deleteManagedUser() {
+    if (!supabase || !userDeleteTarget || typeof userDeleteTarget.id !== 'string') return
+    setDeletingUser(true)
+    setUserDeleteError('')
+    try {
+      const { error: deleteError } = await supabase.functions.invoke('admin-delete-user', {
+        body: { userId: userDeleteTarget.id },
+      })
+      if (deleteError) {
+        setUserDeleteError(deleteError.message)
+        return
+      }
+      const deletedName = displayCell(userDeleteTarget.full_name)
+      setUserDeleteTarget(null)
+      setNotice(`${deletedName} and their account data were deleted.`)
+      await refresh()
+    } catch (deleteError) {
+      setUserDeleteError(
+        deleteError instanceof Error ? deleteError.message : 'Could not delete this account.',
+      )
+    } finally {
+      setDeletingUser(false)
+    }
   }
 
   function closeUserForm() {
@@ -1181,11 +1219,12 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
   const filterable = courseScopedSections.has(section)
   const tableColumns = useMemo(() => {
     if (section === 'students' || section === 'teachers') {
-      return ['full_name', 'email', 'approval_status', 'created_at']
+      return ['full_name', 'unique_code', 'email', 'approval_status', 'created_at', 'actions']
     }
-    if (section === 'courses' || section === 'my-courses') {
-      return ['title', 'category', 'status', 'duration_hours']
+    if (section === 'courses') {
+      return ['title', 'category', 'teacher', 'status', 'duration_hours']
     }
+    if (section === 'my-courses') return ['title', 'category', 'status', 'duration_hours']
     if (section === 'enrollments') return ['student', 'course', 'status', 'requested_at']
     if (section === 'assignments' || section === 'projects' || section === 'my-projects') {
       return ['title', 'course', 'status', 'due_at', 'total_marks']
@@ -1209,19 +1248,32 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
     if (section === 'notifications') return ['title', 'created_at', 'read_at', 'body']
     if (section === 'settings') return ['key', 'value', 'updated_at']
     if (section === 'profile' || section === 'my-profile') {
-      return ['full_name', 'email', 'role', 'approval_status', 'created_at']
+      return ['full_name', 'unique_code', 'email', 'role', 'approval_status', 'created_at']
     }
     return ['title', 'course', 'lesson_type', 'duration_minutes', 'is_published']
   }, [section])
 
   const filteredRows = useMemo(() => {
+    const query = recordSearch.trim().toLocaleLowerCase()
     if (section === 'students' || section === 'teachers') {
-      return rows.filter((row) =>
-        selectedStatus === 'all' ? true : row.approval_status === selectedStatus,
-      )
+      return rows.filter((row) => {
+        const statusMatches = selectedStatus === 'all' || row.approval_status === selectedStatus
+        const searchMatches =
+          !query ||
+          [row.full_name, row.email, row.unique_code].some(
+            (value) => typeof value === 'string' && value.toLocaleLowerCase().includes(query),
+          )
+        return statusMatches && searchMatches
+      })
+    }
+    if (
+      query &&
+      ['enrollments', 'results-gradebook', 'results', 'certificates'].includes(section)
+    ) {
+      return rows.filter((row) => JSON.stringify(row).toLocaleLowerCase().includes(query))
     }
     return rows
-  }, [rows, section, selectedStatus])
+  }, [recordSearch, rows, section, selectedStatus])
   const pendingRows = filteredRows.filter((row) => row.approval_status === 'pending')
   const logoutButton = (
     <button
@@ -1271,7 +1323,9 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
           <span className="sidebar-avatar">{profile.full_name.slice(0, 1).toUpperCase()}</span>
           <span className="sidebar-user-copy">
             <strong>{profile.full_name}</strong>
-            <span>{role[0].toUpperCase() + role.slice(1)} portal</span>
+            <span>
+              {profile.unique_code || `${role[0].toUpperCase() + role.slice(1)} portal`}
+            </span>
           </span>
           <ChevronDown size={15} />
         </div>
@@ -1395,6 +1449,16 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
                   <p>Review account requests and manage approval status.</p>
                 </div>
                 <div className="panel-heading-actions">
+                  <label className="account-search">
+                    <Search aria-hidden="true" size={16} />
+                    <input
+                      aria-label={`Search ${section} by name, email, or unique ID`}
+                      onChange={(event) => setRecordSearch(event.target.value)}
+                      placeholder="Search name, email, or ID"
+                      type="search"
+                      value={recordSearch}
+                    />
+                  </label>
                   <button
                     className="dashboard-primary-button"
                     onClick={() => {
@@ -1424,8 +1488,8 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
                 <div className="approval-queue">
                   <div className="approval-queue-heading">
                     <div>
-                      <h3>Pending approval requests</h3>
-                      <p>
+                      <h3 className="approval-queue-title">Pending approval requests</h3>
+                      <p className="approval-queue-description">
                         Review each {section === 'students' ? 'student' : 'teacher'} request and decide who can access
                         the portal.
                       </p>
@@ -1441,46 +1505,63 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
                   ) : pendingRows.length ? (
                     <div className="approval-row-list">
                       {pendingRows.map((row) => (
-                        <article className="approval-request-card" key={String(row.id)}>
-                          <div className="approval-request-copy">
-                            <div className="approval-request-identity">
+                        <article className="approval-request-card account-approval-card" key={String(row.id)}>
+                          <div className="approval-request-copy account-approval-copy">
+                            <div className="approval-request-identity account-approval-identity">
                               <strong>{displayCell(row.full_name)}</strong>
-                              <span className="approval-request-status">Pending review</span>
+                              <span className="account-approval-status">Pending review</span>
                             </div>
-                            <span className="approval-request-email">{displayCell(row.email)}</span>
-                            <span className="approval-request-submitted">
+                            <span className="account-approval-email">{displayCell(row.email)}</span>
+                            <span className="account-approval-submitted">
                               Request submitted {formatDateValue(row.created_at)}
                             </span>
                           </div>
-                          <div className="approval-request-actions">
-                            <button
-                              className="small-action small-action-approve"
-                              disabled={saving}
-                              onClick={() => void handleApproval(String(row.id), 'approved')}
-                              type="button"
-                            >
-                              <Check size={15} /> Approve
-                            </button>
-                            <input
-                              aria-label={`Rejection reason for ${displayCell(row.full_name)}`}
-                              className="rejection-reason-input"
-                              onChange={(event) =>
-                                setRejectionDrafts((previous) => ({
-                                  ...previous,
-                                  [String(row.id)]: event.target.value,
-                                }))
-                              }
-                              placeholder="Reason required to decline"
-                              value={rejectionDrafts[String(row.id)] || ''}
-                            />
-                            <button
-                              className="small-action small-action-reject"
-                              disabled={saving}
-                              onClick={() => void handleApproval(String(row.id), 'rejected')}
-                              type="button"
-                            >
-                              <X size={15} /> Decline
-                            </button>
+                          <div className="approval-request-actions account-approval-actions">
+                            <label className="approval-reason-field">
+                              <span className="approval-reason-heading">
+                                <strong>Rejection reason</strong>
+                                <small>Required only if declining</small>
+                              </span>
+                              <textarea
+                                className="account-rejection-field"
+                                maxLength={500}
+                                onChange={(event) =>
+                                  setRejectionDrafts((previous) => ({
+                                    ...previous,
+                                    [String(row.id)]: event.target.value,
+                                  }))
+                                }
+                                placeholder="Explain clearly why this request cannot be approved..."
+                                rows={3}
+                                value={rejectionDrafts[String(row.id)] || ''}
+                              />
+                            </label>
+                            <div className="approval-decision-actions">
+                              <button
+                                className="small-action small-action-approve"
+                                disabled={saving}
+                                onClick={() => void handleApproval(String(row.id), 'approved')}
+                                type="button"
+                              >
+                                <Check size={15} /> Approve
+                              </button>
+                              <button
+                                className="small-action small-action-reject"
+                                disabled={saving}
+                                onClick={() => void handleApproval(String(row.id), 'rejected')}
+                                type="button"
+                              >
+                                <X size={15} /> Reject
+                              </button>
+                              <button
+                                className="small-action small-action-reject"
+                                disabled={saving || deletingUser}
+                                onClick={() => requestUserDeletion(row)}
+                                type="button"
+                              >
+                                <Trash2 size={15} /> Delete user
+                              </button>
+                            </div>
                           </div>
                         </article>
                       ))}
@@ -1501,7 +1582,25 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
                   loading,
                   sectionEmptyState(role, section, selectedStatus),
                   activeItem.icon,
+                  (row) => (
+                    <button
+                      aria-label={`Delete ${displayCell(row.full_name)}`}
+                      className="small-action small-action-reject"
+                      disabled={deletingUser}
+                      onClick={() => requestUserDeletion(row)}
+                      type="button"
+                    >
+                      <Trash2 size={14} /> Delete
+                    </button>
+                  ),
                 )
+              )}
+              {section === 'teachers' && (
+                <TeacherAssignmentManager
+                  courses={courses}
+                  teachers={teachers}
+                  onChanged={() => void refresh()}
+                />
               )}
             </section>
           )}
@@ -1525,43 +1624,11 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
                 </button>
               </div>
               <div className="course-management-tools">
-              <form className="course-assignment-form" onSubmit={assignTeacher}>
-                <div className="course-tool-heading">
-                  <strong>Assign an instructor</strong>
-                  <span>Connect an approved teacher to a course.</span>
-                </div>
-                <label>
-                  Course
-                  <select
-                    onChange={(event) => setAssignmentCourseId(event.target.value)}
-                    required
-                    value={assignmentCourseId}
-                  >
-                    <option value="">Choose a course</option>
-                    {courses.map((course) => (
-                      <option key={course.id} value={course.id}>{course.title}</option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  Approved teacher
-                  <select
-                    onChange={(event) => setAssignmentTeacherId(event.target.value)}
-                    required
-                    value={assignmentTeacherId}
-                  >
-                    <option value="">Choose a teacher</option>
-                    {teachers.map((teacher) => (
-                      <option key={teacher.id} value={teacher.id}>
-                        {teacher.full_name} · {teacher.email}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <button className="small-action" disabled={saving} type="submit">
-                  <Users size={15} /> Assign teacher
-                </button>
-              </form>
+                <TeacherAssignmentManager
+                  courses={courses}
+                  teachers={teachers}
+                  onChanged={() => void refresh()}
+                />
               <form className="inline-category-form" onSubmit={createCategory}>
                 <div className="course-tool-heading">
                   <strong>Course categories</strong>
@@ -1580,6 +1647,11 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
                 </button>
               </form>
               </div>
+              <CourseEnrollmentManager
+                adminId={profile.id}
+                courses={courses}
+                onChanged={() => void refresh(false)}
+              />
               {renderTable(rows, tableColumns, loading, sectionEmptyState(role, section), activeItem.icon)}
               {!loading && rows.some((row) => row.status === 'draft') && (
                 <div className="approval-row-list">
@@ -1607,27 +1679,69 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
           {section === 'my-courses' && role === 'student' && (
             <section className="course-card-grid">
               {loading ? (
-                <div className="empty-state">Loading available courses…</div>
+                <div className="empty-state">Loading enrolled courses…</div>
+              ) : rows.length === 0 ? (
+                <div className="empty-state">
+                  <BookOpen size={25} />
+                  <strong>No enrolled courses yet</strong>
+                  <span>Approved course enrollments will appear here. Browse the Course Catalog to request access.</span>
+                </div>
+              ) : rows.map((row) => (
+                <article className="course-learner-card" key={String(row.id)}>
+                  <span className="course-learner-icon"><BookOpenCheck size={20} /></span>
+                  <span className="course-category-label">{displayCell(row.category)}</span>
+                  <h2>{displayCell(row.title)}</h2>
+                  <span className="status-pill status-approved">Enrolled</span>
+                  <button
+                    className="dashboard-text-link"
+                    onClick={() => {
+                      setSelectedCategory(String(row.category_id))
+                      setSelectedCourse(String(row.id))
+                      navigate(`${dashboardBase}/coding-classroom`)
+                    }}
+                    type="button"
+                  >
+                    Open course <ArrowRight size={15} />
+                  </button>
+                </article>
+              ))}
+            </section>
+          )}
+
+          {section === 'course-catalog' && role === 'student' && (
+            <section className="course-card-grid">
+              {loading ? (
+                <div className="empty-state">Loading course catalog…</div>
               ) : rows.length === 0 ? (
                 <div className="empty-state">
                   <BookOpen size={25} />
                   <strong>No published courses yet</strong>
-                  <span>New courses will appear here when the institute publishes them.</span>
+                  <span>Published courses will appear here when they are available to students.</span>
                 </div>
               ) : rows.map((row) => {
                 const courseId = String(row.id)
-                const currentStatus = enrollmentStatus[courseId]
+                const status = enrollmentStatus[courseId]
                 return (
                   <article className="course-learner-card" key={courseId}>
                     <span className="course-learner-icon"><BookOpenCheck size={20} /></span>
-                    <span className="course-category-label">
-                      {displayCell(row.category)}
-                    </span>
+                    <span className="course-category-label">{displayCell(row.category)}</span>
                     <h2>{displayCell(row.title)}</h2>
-                    <span className={`status-pill status-${currentStatus || 'available'}`}>
-                      {currentStatus || 'Available to enroll'}
+                    <span className={`status-pill status-${status || 'available'}`}>
+                      {status || 'Available to enroll'}
                     </span>
-                    {!currentStatus && (
+                    {status === 'approved' ? (
+                      <button
+                        className="dashboard-text-link"
+                        onClick={() => {
+                          setSelectedCategory(String(row.category_id))
+                          setSelectedCourse(courseId)
+                          navigate(`${dashboardBase}/coding-classroom`)
+                        }}
+                        type="button"
+                      >
+                        Open course <ArrowRight size={15} />
+                      </button>
+                    ) : !status ? (
                       <button
                         className="dashboard-primary-button"
                         disabled={saving}
@@ -1636,7 +1750,7 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
                       >
                         Request enrollment <ArrowRight size={15} />
                       </button>
-                    )}
+                    ) : null}
                   </article>
                 )
               })}
@@ -1650,10 +1764,20 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
                   <h2>Enrollment requests</h2>
                   <p>Approve course access requests separately from account approval.</p>
                 </div>
+                <label className="account-search">
+                  <Search aria-hidden="true" size={16} />
+                  <input
+                    aria-label="Search enrollments by student name, email, unique ID, or course"
+                    onChange={(event) => setRecordSearch(event.target.value)}
+                    placeholder="Search student, course, or ID"
+                    type="search"
+                    value={recordSearch}
+                  />
+                </label>
               </div>
-              {renderTable(rows, tableColumns, loading, sectionEmptyState(role, section), activeItem.icon)}
+              {renderTable(filteredRows, tableColumns, loading, sectionEmptyState(role, section), activeItem.icon)}
               <div className="approval-row-list">
-                {rows.filter((row) => row.status === 'pending').map((row) => (
+                {filteredRows.filter((row) => row.status === 'pending').map((row) => (
                   <article className="approval-request-card" key={String(row.id)}>
                     <div className="approval-request-copy">
                       <strong>{displayCell(row.student)}</strong>
@@ -1688,6 +1812,7 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
             !((section === 'students' || section === 'teachers') && role === 'admin') &&
             !(section === 'courses' && role === 'admin') &&
             !(section === 'my-courses' && role === 'student') &&
+            !(section === 'course-catalog' && role === 'student') &&
             !(section === 'enrollments' && role === 'admin') && (
               <section className="data-panel">
                 <div className="panel-heading">
@@ -1695,6 +1820,18 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
                     <h2>{activeItem.label}</h2>
                     <p>{sectionDescription(role, section)}</p>
                   </div>
+                  {['results-gradebook', 'results', 'certificates'].includes(section) && (
+                    <label className="account-search">
+                      <Search aria-hidden="true" size={16} />
+                      <input
+                        aria-label={`Search ${activeItem.label} by student name, unique ID, or course`}
+                        onChange={(event) => setRecordSearch(event.target.value)}
+                        placeholder="Search student, course, or ID"
+                        type="search"
+                        value={recordSearch}
+                      />
+                    </label>
+                  )}
                 </div>
                 {filterable && (
                   <div className="course-filter-bar">
@@ -1774,7 +1911,7 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
                     </div>
                   ) : (
                     <StudentQuizPanel
-                      rows={rows}
+                      rows={filteredRows}
                       studentId={profile.id}
                       onChanged={() => void refresh(false)}
                     />
@@ -1810,13 +1947,13 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
                       <div className="table-loading" role="status">
                         <span className="loading-spinner" /> Loading lessons…
                       </div>
-                    ) : rows.length === 0 ? (
+                    ) : filteredRows.length === 0 ? (
                       <div className="empty-state">
                         <BookOpen size={24} />
                         <strong>No lessons published</strong>
                         <span>Published course lessons will appear here.</span>
                       </div>
-                    ) : rows.map((row) => (
+                    ) : filteredRows.map((row) => (
                       <LessonCard
                         key={String(row.id)}
                         row={row}
@@ -1886,11 +2023,12 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
                         <strong>No certificates yet</strong>
                         <span>Certificates issued by the institute will appear here.</span>
                       </div>
-                    ) : rows.map((row) => (
+                    ) : filteredRows.map((row) => (
                       <CertificateCard
                         key={String(row.id)}
                         row={row}
                         studentName={profile.full_name}
+                        studentCode={profile.unique_code}
                       />
                     ))}
                   </div>
@@ -1898,7 +2036,7 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
                   <ProfileEditor profile={profile} onUpdated={() => void refresh()} />
                 ) : (
                   renderTable(
-                    rows,
+                    filteredRows,
                     tableColumns,
                     loading,
                     sectionEmptyState(role, section),
@@ -2066,6 +2204,49 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
           </form>
         </DashboardModal>
       )}
+      {userDeleteTarget && (
+        <DashboardModal
+          closeDisabled={deletingUser}
+          description="This permanently deletes the Auth account and profile. Enrollments, submissions, results, and student certificates are removed; course content created by this user is retained under the administrator."
+          onClose={() => setUserDeleteTarget(null)}
+          title="Delete this user account?"
+        >
+          <div className="logout-confirmation">
+            <p>
+              Delete <strong>{displayCell(userDeleteTarget.full_name)}</strong>
+              {typeof userDeleteTarget.unique_code === 'string'
+                ? ` (${userDeleteTarget.unique_code})`
+                : ''}?
+              This action cannot be undone.
+            </p>
+            {userDeleteError && (
+              <div className="dashboard-alert dashboard-alert-error" role="alert">
+                <AlertCircle size={17} /> <span>{userDeleteError}</span>
+              </div>
+            )}
+            <div className="dashboard-form-actions">
+              <button
+                autoFocus
+                className="dashboard-secondary-button"
+                disabled={deletingUser}
+                onClick={() => setUserDeleteTarget(null)}
+                type="button"
+              >
+                Cancel
+              </button>
+              <button
+                className="dashboard-danger-button"
+                disabled={deletingUser}
+                onClick={() => void deleteManagedUser()}
+                type="button"
+              >
+                <Trash2 size={15} />
+                {deletingUser ? 'Deleting…' : 'Delete user'}
+              </button>
+            </div>
+          </div>
+        </DashboardModal>
+      )}
       {logoutConfirmationOpen && (
         <DashboardModal
           closeDisabled={loggingOut}
@@ -2171,6 +2352,7 @@ function renderTable(
     description: 'New records will appear here when they are available to your account.',
   },
   EmptyIcon: LucideIcon = AlignLeft,
+  renderAction?: (row: Row) => ReactNode,
 ) {
   if (loading) {
     return (
@@ -2208,7 +2390,9 @@ function renderTable(
                 const isStatus = column.includes('status')
                 return (
                   <td key={column}>
-                    {isStatus ? (
+                    {column === 'actions' && renderAction ? (
+                      renderAction(row)
+                    ) : isStatus ? (
                       <span className={`status-pill status-${text.toLowerCase()}`}>{text}</span>
                     ) : column === 'certificate_id' && typeof value === 'string' ? (
                       <Link className="dashboard-text-link" to={`/verify/${encodeURIComponent(value)}`}>
@@ -2223,6 +2407,413 @@ function renderTable(
         </tbody>
       </table>
     </div>
+  )
+}
+
+function TeacherAssignmentManager({
+  courses,
+  teachers,
+  onChanged,
+}: {
+  courses: CourseChoice[]
+  teachers: TeacherChoice[]
+  onChanged: () => void
+}) {
+  const [courseId, setCourseId] = useState('')
+  const [teacherId, setTeacherId] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [confirmUnassign, setConfirmUnassign] = useState(false)
+
+  const selectedCourse = courses.find((course) => course.id === courseId)
+
+  async function assign(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!supabase || !courseId || !teacherId) {
+      setError('Choose a course and an approved teacher.')
+      return
+    }
+    setSaving(true)
+    setError('')
+    setNotice('')
+    const { data, error: updateError } = await supabase
+      .from('courses')
+      .update({ teacher_id: teacherId })
+      .eq('id', courseId)
+      .select('id')
+      .maybeSingle()
+    setSaving(false)
+    if (updateError) {
+      setError(updateError.message)
+      return
+    }
+    if (!data) {
+      setError('The course could not be updated.')
+      return
+    }
+    setNotice('Course teacher assignment updated.')
+    onChanged()
+  }
+
+  async function unassign() {
+    if (!supabase || !courseId) return
+    setSaving(true)
+    setError('')
+    setNotice('')
+    const { data, error: updateError } = await supabase
+      .from('courses')
+      .update({ teacher_id: null })
+      .eq('id', courseId)
+      .select('id')
+      .maybeSingle()
+    setSaving(false)
+    if (updateError) {
+      setError(updateError.message)
+      return
+    }
+    if (!data) {
+      setError('The course could not be updated.')
+      return
+    }
+    setConfirmUnassign(false)
+    setTeacherId('')
+    setNotice('Course teacher unassigned.')
+    onChanged()
+  }
+
+  return (
+    <>
+      <form className="course-assignment-form" onSubmit={(event) => void assign(event)}>
+        <div className="course-tool-heading">
+          <strong>Assign or change course teacher</strong>
+          <span>One approved teacher can be assigned to multiple courses.</span>
+        </div>
+        {error && <div className="notice notice-error" role="alert">{error}</div>}
+        {notice && <div className="notice notice-success" role="status">{notice}</div>}
+        <label>
+          Course
+          <select
+            onChange={(event) => {
+              const nextCourseId = event.target.value
+              setCourseId(nextCourseId)
+              setTeacherId(
+                courses.find((course) => course.id === nextCourseId)?.teacher_id ?? '',
+              )
+            }}
+            required
+            value={courseId}
+          >
+            <option value="">Choose a course</option>
+            {courses.map((course) => (
+              <option key={course.id} value={course.id}>{course.title}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Approved teacher
+          <select
+            disabled={!courseId}
+            onChange={(event) => setTeacherId(event.target.value)}
+            required
+            value={teacherId}
+          >
+            <option value="">Choose a teacher</option>
+            {teachers.map((teacher) => (
+              <option key={teacher.id} value={teacher.id}>
+                {teacher.full_name}
+                {teacher.unique_code ? ` · ${teacher.unique_code}` : ` · ${teacher.email}`}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="course-tool-actions">
+          <button className="small-action" disabled={saving || !courseId || !teacherId} type="submit">
+            <Users size={15} /> Assign teacher
+          </button>
+          <button
+            className="small-action small-action-reject"
+            disabled={saving || !courseId || !selectedCourse?.teacher_id}
+            onClick={() => setConfirmUnassign(true)}
+            type="button"
+          >
+            <X size={15} /> Unassign
+          </button>
+        </div>
+      </form>
+      {confirmUnassign && (
+        <DashboardModal
+          closeDisabled={saving}
+          description="The course will remain available, but the current teacher will lose management access."
+          onClose={() => setConfirmUnassign(false)}
+          title="Unassign this course teacher?"
+        >
+          <div className="logout-confirmation">
+            <p>Remove the teacher assignment from <strong>{selectedCourse?.title}</strong>?</p>
+            <div className="dashboard-form-actions">
+              <button
+                className="dashboard-secondary-button"
+                disabled={saving}
+                onClick={() => setConfirmUnassign(false)}
+                type="button"
+              >
+                Cancel
+              </button>
+              <button
+                className="dashboard-danger-button"
+                disabled={saving}
+                onClick={() => void unassign()}
+                type="button"
+              >
+                {saving ? 'Unassigning…' : 'Unassign teacher'}
+              </button>
+            </div>
+          </div>
+        </DashboardModal>
+      )}
+    </>
+  )
+}
+
+type StudentChoice = {
+  id: string
+  full_name: string
+  email: string
+  unique_code: string | null
+}
+
+function CourseEnrollmentManager({
+  adminId,
+  courses,
+  onChanged,
+}: {
+  adminId: string
+  courses: CourseChoice[]
+  onChanged: () => void
+}) {
+  const [courseId, setCourseId] = useState('')
+  const [studentId, setStudentId] = useState('')
+  const [students, setStudents] = useState<StudentChoice[]>([])
+  const [enrolled, setEnrolled] = useState<Row[]>([])
+  const [loading, setLoading] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [removeTarget, setRemoveTarget] = useState<Row | null>(null)
+  const [loadVersion, setLoadVersion] = useState(0)
+
+  useEffect(() => {
+    let active = true
+    async function load() {
+      if (!supabase || !courseId) {
+        setStudents([])
+        setEnrolled([])
+        return
+      }
+      setLoading(true)
+      setError('')
+      const [studentResult, enrollmentResult] = await Promise.all([
+        supabase
+          .from('profiles')
+          .select('id, full_name, email, unique_code')
+          .eq('role', 'student')
+          .eq('approval_status', 'approved')
+          .order('full_name'),
+        supabase
+          .from('enrollments')
+          .select('id, student_id, status, student:profiles!enrollments_student_id_fkey(full_name,email,unique_code)')
+          .eq('course_id', courseId)
+          .eq('status', 'approved'),
+      ])
+      if (!active) return
+      if (studentResult.error) setError(studentResult.error.message)
+      if (enrollmentResult.error) setError(enrollmentResult.error.message)
+      const nextStudents = rowsFrom(studentResult.data).flatMap((row) =>
+        typeof row.id === 'string' &&
+        typeof row.full_name === 'string' &&
+        typeof row.email === 'string' &&
+        (typeof row.unique_code === 'string' || row.unique_code === null)
+          ? [{
+              id: row.id,
+              full_name: row.full_name,
+              email: row.email,
+              unique_code: row.unique_code,
+            }]
+          : [],
+      )
+      setStudents(nextStudents)
+      setEnrolled(rowsFrom(enrollmentResult.data))
+      setLoading(false)
+    }
+    void load()
+    return () => {
+      active = false
+    }
+  }, [courseId, loadVersion])
+
+  async function add(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!supabase || !courseId || !studentId) {
+      setError('Choose a course and approved student.')
+      return
+    }
+    setSaving(true)
+    setError('')
+    setNotice('')
+    const { error: insertError } = await supabase
+      .from('enrollments')
+      .insert({
+        course_id: courseId,
+        student_id: studentId,
+        status: 'approved',
+        reviewed_by: adminId,
+        reviewed_at: new Date().toISOString(),
+      })
+    setSaving(false)
+    if (insertError) {
+      setError(insertError.code === '23505'
+        ? 'This student is already enrolled in the course.'
+        : insertError.message)
+      return
+    }
+    setStudentId('')
+    setNotice('Student added to the course.')
+    setCourseId(courseId)
+    onChanged()
+    setLoadVersion((previous) => previous + 1)
+  }
+
+  async function remove() {
+    if (!supabase || !removeTarget || typeof removeTarget.id !== 'string') return
+    setSaving(true)
+    setError('')
+    setNotice('')
+    const { error: deleteError } = await supabase
+      .from('enrollments')
+      .delete()
+      .eq('id', removeTarget.id)
+    setSaving(false)
+    if (deleteError) {
+      setError(deleteError.message)
+      return
+    }
+    setRemoveTarget(null)
+    setNotice('Student removed from the course.')
+    onChanged()
+    setLoadVersion((previous) => previous + 1)
+  }
+
+  const enrolledIds = new Set(enrolled.flatMap((row) =>
+    typeof row.student_id === 'string' ? [row.student_id] : [],
+  ))
+  const availableStudents = students.filter((student) => !enrolledIds.has(student.id))
+
+  return (
+    <>
+      <section className="course-enrollment-manager">
+        <div className="course-tool-heading">
+          <strong>Manage course students</strong>
+          <span>Add or remove approved students from a single course.</span>
+        </div>
+        <form className="course-enrollment-form" onSubmit={(event) => void add(event)}>
+          <label>
+            Course
+            <select
+              onChange={(event) => {
+                setCourseId(event.target.value)
+                setStudentId('')
+                setNotice('')
+              }}
+              required
+              value={courseId}
+            >
+              <option value="">Choose a course</option>
+              {courses.map((course) => (
+                <option key={course.id} value={course.id}>{course.title}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Approved student
+            <select
+              disabled={!courseId || loading}
+              onChange={(event) => setStudentId(event.target.value)}
+              required
+              value={studentId}
+            >
+              <option value="">
+                {loading ? 'Loading students…' : 'Choose a student'}
+              </option>
+              {availableStudents.map((student) => (
+                <option key={student.id} value={student.id}>
+                  {student.full_name}
+                  {student.unique_code ? ` · ${student.unique_code}` : ` · ${student.email}`}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button className="small-action" disabled={saving || !courseId || !studentId} type="submit">
+            <Plus size={15} /> Add student
+          </button>
+        </form>
+        {error && <div className="notice notice-error" role="alert">{error}</div>}
+        {notice && <div className="notice notice-success" role="status">{notice}</div>}
+        {courseId && (
+          <div className="course-enrollment-list">
+            {loading ? (
+              <span>Loading enrolled students…</span>
+            ) : enrolled.length === 0 ? (
+              <span>No approved students in this course.</span>
+            ) : enrolled.map((row) => (
+              <article key={String(row.id)}>
+                <div>
+                  <strong>{displayCell(row.student)}</strong>
+                  <span>{typeof row.student_id === 'string' ? row.student_id : ''}</span>
+                </div>
+                <button
+                  className="small-action small-action-reject"
+                  disabled={saving}
+                  onClick={() => setRemoveTarget(row)}
+                  type="button"
+                >
+                  <X size={14} /> Remove
+                </button>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+      {removeTarget && (
+        <DashboardModal
+          closeDisabled={saving}
+          description="The student will lose access to this course's materials and assessments."
+          onClose={() => setRemoveTarget(null)}
+          title="Remove student from course?"
+        >
+          <div className="logout-confirmation">
+            <p>Remove <strong>{displayCell(removeTarget.student)}</strong> from this course?</p>
+            <div className="dashboard-form-actions">
+              <button
+                className="dashboard-secondary-button"
+                disabled={saving}
+                onClick={() => setRemoveTarget(null)}
+                type="button"
+              >
+                Cancel
+              </button>
+              <button
+                className="dashboard-danger-button"
+                disabled={saving}
+                onClick={() => void remove()}
+                type="button"
+              >
+                {saving ? 'Removing…' : 'Remove student'}
+              </button>
+            </div>
+          </div>
+        </DashboardModal>
+      )}
+    </>
   )
 }
 
@@ -3178,7 +3769,7 @@ function CertificateAdminPanel({
       setLoadingStudents(true)
       const { data, error: queryError } = await supabase
         .from('enrollments')
-        .select('student_id, student:profiles!enrollments_student_id_fkey(id, full_name, email, role, approval_status)')
+        .select('student_id, student:profiles!enrollments_student_id_fkey(id, full_name, email, role, approval_status, unique_code)')
         .eq('course_id', selectedCourseId)
         .eq('status', 'approved')
       if (!active) return
@@ -3298,6 +3889,7 @@ function CertificateAdminPanel({
               {students.map((student) => (
                 <option key={String(student.id)} value={String(student.id)}>
                   {displayCell(student.full_name)} · {displayCell(student.email)}
+                  {typeof student.unique_code === 'string' ? ` · ${student.unique_code}` : ''}
                 </option>
               ))}
             </select>
@@ -3522,7 +4114,15 @@ function RevokeCertificateForm({
   )
 }
 
-function CertificateCard({ row, studentName }: { row: Row; studentName: string }) {
+function CertificateCard({
+  row,
+  studentName,
+  studentCode,
+}: {
+  row: Row
+  studentName: string
+  studentCode: string | null
+}) {
   return (
     <article className="certificate-student-card">
       <div className="certificate-student-card-top">
@@ -3534,11 +4134,12 @@ function CertificateCard({ row, studentName }: { row: Row; studentName: string }
       <p className="certificate-recipient">Awarded to {studentName}</p>
       <dl className="certificate-record-details">
         <div><dt>Certificate ID</dt><dd>{displayCell(row.certificate_id)}</dd></div>
+        {studentCode && <div><dt>Student ID</dt><dd>{studentCode}</dd></div>}
         <div><dt>Completed</dt><dd>{formatDateValue(row.completion_date)}</dd></div>
         <div><dt>Issued</dt><dd>{formatDateValue(row.issued_at)}</dd></div>
       </dl>
       {row.status === 'active' ? (
-        <CertificateDownloadButton row={row} studentName={studentName} />
+        <CertificateDownloadButton row={row} studentName={studentName} studentCode={studentCode} />
       ) : (
         <p className="certificate-revoked-note">This certificate has been revoked and is not valid.</p>
       )}
@@ -3557,9 +4158,11 @@ function CertificateCard({ row, studentName }: { row: Row; studentName: string }
 function CertificateDownloadButton({
   row,
   studentName: studentNameOverride,
+  studentCode: studentCodeOverride,
 }: {
   row: Row
   studentName?: string
+  studentCode?: string | null
 }) {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -3576,6 +4179,7 @@ function CertificateDownloadButton({
     const instituteName = displayCell(row.institute_name)
     const signatureName = displayCell(row.signature_name)
     const studentName = studentNameOverride ?? displayCell(student.full_name)
+    const studentCode = studentCodeOverride ?? (typeof student.unique_code === 'string' ? student.unique_code : null)
     const courseName = displayCell(course.title)
     if ([certificateId, completionDate, instituteName, signatureName, studentName, courseName].includes('—')) {
       setError('Certificate data is incomplete; contact the institute administrator.')
@@ -3699,6 +4303,10 @@ function CertificateDownloadButton({
       pdf.addImage(qrCode, 'PNG', 241, 153, 27, 27)
       pdf.setFontSize(7)
       pdf.text('SCAN TO VERIFY', 254.5, 184, { align: 'center' })
+      if (studentCode) {
+        pdf.setFontSize(8)
+        pdf.text(`STUDENT ID  ${studentCode}`, 148.5, 184, { align: 'center' })
+      }
       pdf.setFontSize(8)
       pdf.text(`CERTIFICATE ID  ${certificateId}`, 148.5, 190, {
         align: 'center',
@@ -3779,6 +4387,12 @@ function ProfileEditor({
         Portal
         <input disabled value={profile.role} />
       </label>
+      {profile.unique_code && (
+        <label>
+          Unique ID
+          <input disabled value={profile.unique_code} />
+        </label>
+      )}
       <button className="dashboard-primary-button" disabled={saving} type="submit">
         {saving ? 'Saving…' : 'Save profile'}
       </button>

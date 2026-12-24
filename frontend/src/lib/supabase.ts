@@ -28,6 +28,7 @@ export interface UserProfile {
   email: string
   role: PortalRole
   approval_status: ApprovalStatus
+  unique_code: string | null
   rejection_reason: string | null
 }
 
@@ -56,6 +57,7 @@ export function parseUserProfile(value: unknown): UserProfile {
     typeof profile.email !== 'string' ||
     !isPortalRole(profile.role) ||
     !isApprovalStatus(profile.approval_status) ||
+    (profile.unique_code !== null && typeof profile.unique_code !== 'string') ||
     (profile.rejection_reason !== null &&
       typeof profile.rejection_reason !== 'string')
   ) {
@@ -68,6 +70,7 @@ export function parseUserProfile(value: unknown): UserProfile {
     email: profile.email,
     role: profile.role,
     approval_status: profile.approval_status,
+    unique_code: profile.unique_code,
     rejection_reason: profile.rejection_reason,
   }
 }
