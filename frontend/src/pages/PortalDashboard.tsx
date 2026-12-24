@@ -1,0 +1,3325 @@
+import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
+import {
+  Activity,
+  AlertCircle,
+  AlignLeft,
+  ArrowDownToLine,
+  ArrowRight,
+  Award,
+  Bell,
+  BookOpen,
+  BookOpenCheck,
+  CalendarDays,
+  Check,
+  ChevronDown,
+  ClipboardCheck,
+  ClipboardList,
+  Code2,
+  FileText,
+  FolderKanban,
+  GraduationCap,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  NotebookTabs,
+  Plus,
+  Settings,
+  ShieldCheck,
+  Users,
+  Video,
+  X,
+} from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
+import { Link, Navigate, NavLink, useLocation, useNavigate } from 'react-router-dom'
+import { useAuth } from '../auth/useAuth'
+import {
+  supabase,
+  type PortalRole,
+  type UserProfile,
+} from '../lib/supabase'
+import logoUrl from '../../../assets/logo.jpg'
+import { StudentQuizPanel, TeacherQuizPanel } from './QuizWorkflows'
+import { AnnouncementComposer, CalendarEventComposer } from './AnnouncementEventWorkflows'
+
+interface NavItem {
+  id: string
+  label: string
+  icon: LucideIcon
+}
+
+type Row = Record<string, unknown>
+type Category = { id: string; name: string }
+type CourseChoice = { id: string; title: string; category_id: string; status: string }
+type TeacherChoice = { id: string; full_name: string; email: string }
+type Metric = { label: string; value: number | null; icon: LucideIcon; tone: string }
+
+const navigation: Record<PortalRole, NavItem[]> = {
+  admin: [
+    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+    { id: 'students', label: 'Students', icon: GraduationCap },
+    { id: 'teachers', label: 'Teachers', icon: Users },
+    { id: 'courses', label: 'Courses', icon: BookOpen },
+    { id: 'enrollments', label: 'Course Enrollments', icon: ClipboardCheck },
+    { id: 'lessons-modules', label: 'Lessons & Modules', icon: NotebookTabs },
+    { id: 'assignments', label: 'Assignments', icon: ClipboardList },
+    { id: 'projects', label: 'Projects', icon: FolderKanban },
+    { id: 'quizzes-exams', label: 'Quizzes & Exams', icon: FileText },
+    { id: 'results-gradebook', label: 'Results & Gradebook', icon: Activity },
+    { id: 'certificates', label: 'Certificates', icon: Award },
+    { id: 'announcements', label: 'Announcements', icon: Bell },
+    { id: 'calendar', label: 'Calendar', icon: CalendarDays },
+    { id: 'settings', label: 'Settings', icon: Settings },
+  ],
+  teacher: [
+    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+    { id: 'my-courses', label: 'My Courses', icon: BookOpen },
+    { id: 'video-lectures', label: 'Video Lectures', icon: Video },
+    { id: 'coding-lessons', label: 'Coding Lessons', icon: Code2 },
+    { id: 'study-materials', label: 'Study Materials', icon: NotebookTabs },
+    { id: 'assignments', label: 'Assignments', icon: ClipboardList },
+    { id: 'projects', label: 'Projects', icon: FolderKanban },
+    { id: 'coding-exercises', label: 'Coding Exercises', icon: Code2 },
+    { id: 'student-submissions', label: 'Student Submissions', icon: ArrowDownToLine },
+    { id: 'quizzes-tests', label: 'Quizzes & Tests', icon: FileText },
+    { id: 'results-gradebook', label: 'Results & Gradebook', icon: Activity },
+    { id: 'announcements', label: 'Announcements', icon: Bell },
+    { id: 'profile', label: 'Profile', icon: Settings },
+  ],
+  student: [
+    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+    { id: 'my-courses', label: 'My Courses', icon: BookOpen },
+    { id: 'video-lectures', label: 'Video Lectures', icon: Video },
+    { id: 'coding-classroom', label: 'Coding Classroom', icon: Code2 },
+    { id: 'programming-notes', label: 'Programming Notes', icon: NotebookTabs },
+    { id: 'assignments', label: 'Assignments', icon: ClipboardList },
+    { id: 'coding-exercises', label: 'Coding Exercises', icon: Code2 },
+    { id: 'my-projects', label: 'My Projects', icon: FolderKanban },
+    { id: 'submit-projects', label: 'Submit Projects', icon: ArrowDownToLine },
+    { id: 'quizzes-exams', label: 'Quizzes & Exams', icon: FileText },
+    { id: 'my-results', label: 'My Results', icon: Activity },
+    { id: 'course-progress', label: 'Course Progress', icon: Activity },
+    { id: 'certificates', label: 'Certificates', icon: Award },
+    { id: 'announcements', label: 'Announcements', icon: Bell },
+    { id: 'calendar', label: 'Calendar', icon: CalendarDays },
+    { id: 'my-profile', label: 'My Profile', icon: Settings },
+  ],
+}
+
+const courseScopedSections = new Set([
+  'assignments',
+  'projects',
+  'my-projects',
+  'submit-projects',
+  'student-submissions',
+  'quizzes-exams',
+  'quizzes-tests',
+  'results-gradebook',
+  'my-results',
+  'certificates',
+])
+
+function isRow(value: unknown): value is Row {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function rowsFrom(value: unknown): Row[] {
+  return Array.isArray(value) ? value.filter(isRow) : []
+}
+
+function displayCell(value: unknown): string {
+  if (value === null || value === undefined || value === '') return '—'
+  if (typeof value === 'boolean') return value ? 'Yes' : 'No'
+  if (typeof value === 'number') return String(value)
+  if (typeof value === 'string') {
+    if (/^\d{4}-\d{2}-\d{2}T/.test(value)) {
+      return new Intl.DateTimeFormat(undefined, {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      }).format(new Date(value))
+    }
+    return value
+  }
+  if (Array.isArray(value)) return value.length ? `${value.length} file(s)` : '—'
+  if (isRow(value)) {
+    const preferred = value.title ?? value.full_name ?? value.name ?? value.status
+    return typeof preferred === 'string' ? preferred : '—'
+  }
+  return '—'
+}
+
+function filterCourseRows(
+  data: Row[],
+  categoryId: string,
+  courseId: string,
+  courses: CourseChoice[],
+) {
+  let filtered = data
+  if (courseId !== 'all') filtered = filtered.filter((row) => row.course_id === courseId)
+  if (categoryId !== 'all') {
+    const allowedIds = new Set(
+      courses.filter((course) => course.category_id === categoryId).map((course) => course.id),
+    )
+    filtered = filtered.filter((row) => allowedIds.has(String(row.course_id)))
+  }
+  return filtered
+}
+
+function roleHome(role: PortalRole) {
+  return `/dashboard/${role}`
+}
+
+function PortalDashboard() {
+  const { profile } = useAuth()
+  if (!profile || !supabase) return <Navigate to="/" replace />
+  return <DashboardContent profile={profile} />
+}
+
+function DashboardContent({ profile }: { profile: UserProfile }) {
+  const { signOut } = useAuth()
+  const { pathname } = useLocation()
+  const navigate = useNavigate()
+  const [mobileOpen, setMobileOpen] = useState(false)
+  const [logoutConfirmationOpen, setLogoutConfirmationOpen] = useState(false)
+  const [loggingOut, setLoggingOut] = useState(false)
+  const [rows, setRows] = useState<Row[]>([])
+  const [categories, setCategories] = useState<Category[]>([])
+  const [courses, setCourses] = useState<CourseChoice[]>([])
+  const [teachers, setTeachers] = useState<TeacherChoice[]>([])
+  const [metrics, setMetrics] = useState<Metric[]>([])
+  const [selectedCategory, setSelectedCategory] = useState('all')
+  const [selectedCourse, setSelectedCourse] = useState('all')
+  const [selectedStatus, setSelectedStatus] = useState('pending')
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [rejectionDrafts, setRejectionDrafts] = useState<Record<string, string>>({})
+  const [courseFormOpen, setCourseFormOpen] = useState(false)
+  const [userFormOpen, setUserFormOpen] = useState(false)
+  const [managedUserName, setManagedUserName] = useState('')
+  const [managedUserEmail, setManagedUserEmail] = useState('')
+  const [managedUserPassword, setManagedUserPassword] = useState('')
+  const [courseTitle, setCourseTitle] = useState('')
+  const [courseDescription, setCourseDescription] = useState('')
+  const [courseCategory, setCourseCategory] = useState('')
+  const [newCategoryName, setNewCategoryName] = useState('')
+  const [assignmentCourseId, setAssignmentCourseId] = useState('')
+  const [assignmentTeacherId, setAssignmentTeacherId] = useState('')
+  const [enrollmentStatus, setEnrollmentStatus] = useState<Record<string, string>>({})
+
+  const role = profile.role
+  const items = navigation[role]
+  const dashboardBase = roleHome(role)
+  const section = pathname.replace(`${dashboardBase}/`, '').split('/')[0] || 'dashboard'
+  const activeItem =
+    items.find((item) => item.id === section) ??
+    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard }
+
+  const filteredCourses = useMemo(
+    () =>
+      selectedCategory === 'all'
+        ? courses
+        : courses.filter((course) => course.category_id === selectedCategory),
+    [courses, selectedCategory],
+  )
+
+  const loadScopeOptions = useCallback(async () => {
+    if (!supabase) return
+    const [categoryResult, courseResult, teacherResult] = await Promise.all([
+      supabase.from('course_categories').select('id, name').order('name'),
+      supabase
+        .from('courses')
+        .select('id, title, category_id, status')
+        .order('title'),
+      profile.role === 'admin'
+        ? supabase
+            .from('profiles')
+            .select('id, full_name, email')
+            .eq('role', 'teacher')
+            .eq('approval_status', 'approved')
+            .order('full_name')
+        : Promise.resolve({ data: [], error: null }),
+    ])
+
+    if (categoryResult.error) throw categoryResult.error
+    if (courseResult.error) throw courseResult.error
+    if (teacherResult.error) throw teacherResult.error
+
+    const nextCategories = rowsFrom(categoryResult.data).flatMap((row) =>
+        typeof row.id === 'string' && typeof row.name === 'string'
+          ? [{ id: row.id, name: row.name }]
+          : [],
+      )
+    const nextCourses = rowsFrom(courseResult.data).flatMap((row) =>
+        typeof row.id === 'string' &&
+        typeof row.title === 'string' &&
+        typeof row.category_id === 'string' &&
+        typeof row.status === 'string'
+          ? [{
+              id: row.id,
+              title: row.title,
+              category_id: row.category_id,
+              status: row.status,
+            }]
+          : [],
+      )
+    setCategories((previous) =>
+      previous.length === nextCategories.length &&
+      previous.every((item, index) =>
+        item.id === nextCategories[index]?.id &&
+        item.name === nextCategories[index]?.name,
+      )
+        ? previous
+        : nextCategories,
+    )
+    setCourses((previous) =>
+      previous.length === nextCourses.length &&
+      previous.every((item, index) => {
+        const next = nextCourses[index]
+        return (
+          item.id === next?.id &&
+          item.title === next.title &&
+          item.category_id === next.category_id &&
+          item.status === next.status
+        )
+      })
+        ? previous
+        : nextCourses,
+    )
+    setTeachers(
+      rowsFrom(teacherResult.data).flatMap((row) =>
+        typeof row.id === 'string' &&
+        typeof row.full_name === 'string' &&
+        typeof row.email === 'string'
+          ? [{ id: row.id, full_name: row.full_name, email: row.email }]
+          : [],
+      ),
+    )
+  }, [profile.role])
+
+  const loadMetrics = useCallback(async (currentProfile: UserProfile) => {
+    if (!supabase) return
+    const count = async (
+      query: PromiseLike<{
+        count: number | null
+        error: { message: string } | null
+      }>,
+    ): Promise<number> => {
+      const { count: total, error: countError } = await query
+      if (countError) throw countError
+      return total ?? 0
+    }
+
+    let nextMetrics: Metric[]
+    if (currentProfile.role === 'admin') {
+      const [studentCount, teacherCount, courseCount, pendingCount] =
+        await Promise.all([
+          count(
+            supabase
+              .from('profiles')
+              .select('id', { count: 'exact', head: true })
+              .eq('role', 'student')
+              .eq('approval_status', 'approved'),
+          ),
+          count(
+            supabase
+              .from('profiles')
+              .select('id', { count: 'exact', head: true })
+              .eq('role', 'teacher')
+              .eq('approval_status', 'approved'),
+          ),
+          count(
+            supabase
+              .from('courses')
+              .select('id', { count: 'exact', head: true })
+              .eq('status', 'published'),
+          ),
+          count(
+            supabase
+              .from('profiles')
+              .select('id', { count: 'exact', head: true })
+              .eq('approval_status', 'pending'),
+          ),
+        ])
+      nextMetrics = [
+        { label: 'Approved students', value: studentCount, icon: GraduationCap, tone: 'blue' },
+        { label: 'Approved teachers', value: teacherCount, icon: Users, tone: 'teal' },
+        { label: 'Published courses', value: courseCount, icon: BookOpen, tone: 'violet' },
+        { label: 'Pending approvals', value: pendingCount, icon: ShieldCheck, tone: 'amber' },
+      ]
+    } else if (currentProfile.role === 'teacher') {
+      const [courseCount, assignmentCount, submissionCount] = await Promise.all([
+        count(
+          supabase
+            .from('course_instructors')
+            .select('course_id', { count: 'exact', head: true })
+            .eq('teacher_id', currentProfile.id),
+        ),
+        count(supabase.from('assignments').select('id', { count: 'exact', head: true })),
+        count(
+          supabase
+            .from('submissions')
+            .select('id', { count: 'exact', head: true })
+            .in('status', ['submitted', 'late']),
+        ),
+      ])
+      nextMetrics = [
+        { label: 'Assigned courses', value: courseCount, icon: BookOpen, tone: 'blue' },
+        { label: 'Course assignments', value: assignmentCount, icon: ClipboardList, tone: 'teal' },
+        { label: 'To review', value: submissionCount, icon: ArrowDownToLine, tone: 'amber' },
+      ]
+    } else {
+      const [courseCount, assignmentCount, quizCount] = await Promise.all([
+        count(
+          supabase
+            .from('enrollments')
+            .select('id', { count: 'exact', head: true })
+            .eq('student_id', currentProfile.id)
+            .eq('status', 'approved'),
+        ),
+        count(supabase.from('assignments').select('id', { count: 'exact', head: true })),
+        count(supabase.from('quizzes').select('id', { count: 'exact', head: true })),
+      ])
+      nextMetrics = [
+        { label: 'Enrolled courses', value: courseCount, icon: BookOpen, tone: 'blue' },
+        { label: 'Available assignments', value: assignmentCount, icon: ClipboardList, tone: 'teal' },
+        { label: 'Available quizzes', value: quizCount, icon: FileText, tone: 'violet' },
+      ]
+    }
+    setMetrics(nextMetrics)
+  }, [])
+
+  const loadSectionRows = useCallback(async () => {
+    if (!supabase) return
+    setRows([])
+
+    let result:
+      | { data: unknown; error: { message: string } | null }
+      | undefined
+    if (section === 'students' || section === 'teachers') {
+      result = await supabase
+        .from('profiles')
+        .select('id, full_name, email, role, approval_status, rejection_reason, created_at')
+        .eq('role', section === 'students' ? 'student' : 'teacher')
+        .order('created_at', { ascending: false })
+    } else if (section === 'courses' || section === 'my-courses') {
+      if (role === 'teacher') {
+        const assigned = await supabase
+          .from('course_instructors')
+          .select('course_id')
+          .eq('teacher_id', profile.id)
+        if (assigned.error) throw assigned.error
+        const ids = rowsFrom(assigned.data)
+          .map((row) => row.course_id)
+          .filter((id): id is string => typeof id === 'string')
+        if (ids.length === 0) {
+          setRows([])
+          return
+        }
+        result = await supabase
+          .from('courses')
+          .select('id, title, status, duration_hours, category:course_categories(name)')
+          .in('id', ids)
+          .order('title')
+      } else if (role === 'student') {
+        const available = await supabase
+          .from('courses')
+          .select('id, title, status, duration_hours, category_id, category:course_categories(name)')
+          .eq('status', 'published')
+          .order('title')
+        if (available.error) throw available.error
+        const mine = await supabase
+          .from('enrollments')
+          .select('course_id, status')
+          .eq('student_id', profile.id)
+        if (mine.error) throw mine.error
+        const statusByCourse = new Map(
+          rowsFrom(mine.data)
+            .filter(
+              (enrollment) =>
+                typeof enrollment.course_id === 'string' &&
+                typeof enrollment.status === 'string',
+            )
+            .map((enrollment) => [
+              enrollment.course_id as string,
+              enrollment.status as string,
+            ]),
+        )
+        setEnrollmentStatus(Object.fromEntries(statusByCourse))
+        setRows(rowsFrom(available.data))
+        return
+      } else {
+        result = await supabase
+          .from('courses')
+          .select('id, title, status, duration_hours, category:course_categories(name)')
+          .order('created_at', { ascending: false })
+      }
+    } else if (section === 'enrollments') {
+      result = await supabase
+        .from('enrollments')
+        .select('id, course_id, student_id, status, requested_at, student:profiles!enrollments_student_id_fkey(full_name,email), course:courses(title)')
+        .order('requested_at', { ascending: false })
+    } else if (section === 'lessons-modules') {
+      result = await supabase
+        .from('modules')
+        .select('id, title, description, position, is_published, course_id, course:courses(title)')
+        .order('position')
+    } else if (section === 'video-lectures' || section === 'coding-lessons' ||
+               section === 'coding-classroom' || section === 'programming-notes' ||
+               section === 'study-materials' || section === 'coding-exercises') {
+      let query = supabase
+        .from('lessons')
+        .select('id, title, description, content, lesson_type, video_url, material_path, source_code_path, duration_minutes, position, is_published, module:modules!inner(course_id, course:courses(title))')
+        .order('position')
+      if (section === 'video-lectures') query = query.eq('lesson_type', 'video')
+      if (section === 'coding-lessons' || section === 'coding-classroom') {
+        query = query.eq('lesson_type', 'coding')
+      }
+      if (section === 'programming-notes' || section === 'study-materials') {
+        query = query.in('lesson_type', ['reading', 'resource'])
+      }
+      result = await query
+    } else if (section === 'assignments') {
+      result = await supabase
+        .from('assignments')
+        .select('id, title, description, instructions_path, status, due_at, total_marks, course_id, course:courses(title)')
+        .order('due_at')
+      if (role === 'student' && !result.error) {
+        const assignments = rowsFrom(result.data)
+        const ids = assignments.flatMap((row) => typeof row.id === 'string' ? [row.id] : [])
+        const submissions = ids.length
+          ? await supabase
+              .from('submissions')
+                .select('id, assignment_id, status, submitted_at, score, feedback, file_paths')
+              .eq('student_id', profile.id)
+              .in('assignment_id', ids)
+          : { data: [], error: null }
+        if (submissions.error) throw submissions.error
+        const byAssignment = new Map(
+          rowsFrom(submissions.data).map((submission) => [submission.assignment_id, submission]),
+        )
+        setRows(filterCourseRows(
+          assignments.map((assignment) => ({
+            ...assignment,
+            submission: byAssignment.get(assignment.id) ?? null,
+          })),
+          selectedCategory,
+          selectedCourse,
+          courses,
+        ))
+        return
+      }
+    } else if (section === 'projects' || section === 'my-projects') {
+      result = await supabase
+        .from('projects')
+        .select('id, title, description, instructions_path, status, due_at, total_marks, course_id, course:courses(title)')
+        .order('due_at')
+      if (role === 'student' && !result.error) {
+        const projects = rowsFrom(result.data)
+        const ids = projects.flatMap((row) => typeof row.id === 'string' ? [row.id] : [])
+        const submissions = ids.length
+          ? await supabase
+              .from('project_submissions')
+              .select('id, project_id, status, submitted_at, score, feedback')
+              .eq('student_id', profile.id)
+              .in('project_id', ids)
+          : { data: [], error: null }
+        if (submissions.error) throw submissions.error
+        const byProject = new Map(
+          rowsFrom(submissions.data).map((submission) => [submission.project_id, submission]),
+        )
+        setRows(filterCourseRows(
+          projects.map((project) => ({
+            ...project,
+            submission: byProject.get(project.id) ?? null,
+          })),
+          selectedCategory,
+          selectedCourse,
+          courses,
+        ))
+        return
+      }
+    } else if (section === 'submit-projects') {
+      result = await supabase
+        .from('project_submissions')
+        .select('id, status, submitted_at, score, feedback, project:projects(title,course_id,course:courses(title))')
+        .eq('student_id', profile.id)
+        .order('submitted_at', { ascending: false })
+    } else if (section === 'student-submissions') {
+      const assignmentSubmissions = await supabase
+        .from('submissions')
+        .select('id, student_id, status, submitted_at, score, feedback, file_paths, text_response, assignment:assignments(title,total_marks,course_id,course:courses(title)), student:profiles!submissions_student_id_fkey(full_name,email)')
+        .in('status', ['submitted', 'late', 'returned'])
+        .order('submitted_at', { ascending: false })
+      if (assignmentSubmissions.error) throw assignmentSubmissions.error
+      const projectSubmissions = await supabase
+        .from('project_submissions')
+        .select('id, student_id, status, submitted_at, score, feedback, file_paths, description, project:projects(title,total_marks,course_id,course:courses(title)), student:profiles!project_submissions_student_id_fkey(full_name,email)')
+        .in('status', ['submitted', 'late', 'returned'])
+        .order('submitted_at', { ascending: false })
+      if (projectSubmissions.error) throw projectSubmissions.error
+      const nextSubmissionRows: Row[] = [
+        ...rowsFrom(assignmentSubmissions.data).map((row) => ({ ...row, submission_type: 'assignment' })),
+        ...rowsFrom(projectSubmissions.data).map((row) => ({ ...row, submission_type: 'project' })),
+      ]
+      nextSubmissionRows.sort((left, right) => {
+        const leftDate = typeof left.submitted_at === 'string' ? left.submitted_at : ''
+        const rightDate = typeof right.submitted_at === 'string' ? right.submitted_at : ''
+        return rightDate.localeCompare(leftDate)
+      })
+      setRows(filterCourseRows(nextSubmissionRows, selectedCategory, selectedCourse, courses))
+      return
+    } else if (section === 'quizzes-exams' || section === 'quizzes-tests') {
+      result = await supabase
+        .from('quizzes')
+        .select('id, title, description, status, time_limit_minutes, total_marks, passing_marks, opens_at, closes_at, course_id, course:courses(title)')
+        .order('created_at', { ascending: false })
+      if (role === 'student' && !result.error) {
+        const quizzes = rowsFrom(result.data)
+        const ids = quizzes.flatMap((row) => typeof row.id === 'string' ? [row.id] : [])
+        const attempts = ids.length
+          ? await supabase
+              .from('quiz_attempts')
+              .select('id, quiz_id, status, auto_score, manual_score, submitted_at, feedback')
+              .eq('student_id', profile.id)
+              .in('quiz_id', ids)
+              .order('submitted_at', { ascending: false })
+          : { data: [], error: null }
+        if (attempts.error) throw attempts.error
+        const byQuiz = new Map<string, Row[]>()
+        for (const attempt of rowsFrom(attempts.data)) {
+          if (typeof attempt.quiz_id !== 'string') continue
+          byQuiz.set(attempt.quiz_id, [...(byQuiz.get(attempt.quiz_id) ?? []), attempt])
+        }
+        setRows(filterCourseRows(
+          quizzes.map((quiz) => ({
+            ...quiz,
+            attempts: byQuiz.get(String(quiz.id)) ?? [],
+          })),
+          selectedCategory,
+          selectedCourse,
+          courses,
+        ))
+        return
+      }
+    } else if (section === 'results-gradebook' || section === 'my-results') {
+      result = await supabase
+        .from('results')
+        .select('id, student_id, course_id, assignment_marks, project_marks, quiz_marks, exam_marks, total_marks, maximum_marks, percentage, grade, feedback, course:courses(title), student:profiles!results_student_id_fkey(full_name)')
+        .order('updated_at', { ascending: false })
+      if (role === 'student') {
+        result = await supabase
+          .from('results')
+          .select('id, course_id, assignment_marks, project_marks, quiz_marks, exam_marks, total_marks, maximum_marks, percentage, grade, feedback, course:courses(title)')
+          .eq('student_id', profile.id)
+          .order('updated_at', { ascending: false })
+      }
+    } else if (section === 'certificates') {
+      result = await supabase
+        .from('certificates')
+        .select('id, certificate_id, student_id, course_id, completion_date, institute_name, signature_name, status, issued_at, revoked_at, revoke_reason, course:courses(title), student:profiles!certificates_student_id_fkey(full_name)')
+        .order('issued_at', { ascending: false })
+      if (role === 'student') {
+        result = await supabase
+          .from('certificates')
+          .select('id, certificate_id, course_id, completion_date, institute_name, signature_name, status, course:courses(title)')
+          .eq('student_id', profile.id)
+          .order('issued_at', { ascending: false })
+      }
+    } else if (section === 'announcements') {
+      result = await supabase
+        .from('announcements')
+        .select('id, title, body, course_id, published_at, course:courses(title)')
+        .order('published_at', { ascending: false })
+    } else if (section === 'calendar') {
+      result = await supabase
+        .from('calendar_events')
+        .select('id, title, description, course_id, starts_at, ends_at, course:courses(title)')
+        .order('starts_at')
+    } else if (section === 'notifications') {
+      result = await supabase
+        .from('notifications')
+        .select('id, title, body, read_at, link_path, created_at')
+        .eq('recipient_id', profile.id)
+        .order('created_at', { ascending: false })
+    } else if (section === 'profile' || section === 'my-profile') {
+      result = await supabase
+        .from('profiles')
+        .select('id, full_name, email, role, approval_status, created_at')
+        .eq('id', profile.id)
+        .maybeSingle()
+      if (result.error) throw result.error
+      setRows(isRow(result.data) ? [result.data] : [])
+      return
+    } else if (section === 'settings') {
+      result = await supabase
+        .from('institute_settings')
+        .select('key, value, updated_at')
+        .order('key')
+    }
+
+    if (!result) {
+      setRows([])
+      return
+    }
+    if (result.error) throw result.error
+    let nextRows = rowsFrom(result.data)
+    if (
+      role === 'student' &&
+      ['video-lectures', 'coding-classroom', 'programming-notes', 'coding-exercises'].includes(section)
+    ) {
+      const lessonIds = nextRows.flatMap((row) => typeof row.id === 'string' ? [row.id] : [])
+      const progress = lessonIds.length
+        ? await supabase
+            .from('lesson_progress')
+            .select('lesson_id, completed_at')
+            .eq('student_id', profile.id)
+            .in('lesson_id', lessonIds)
+        : { data: [], error: null }
+      if (progress.error) throw progress.error
+      const completedLessons = new Set(
+        rowsFrom(progress.data)
+          .filter((row) => typeof row.completed_at === 'string')
+          .map((row) => row.lesson_id),
+      )
+      nextRows = nextRows.map((row) => ({
+        ...row,
+        is_completed: completedLessons.has(row.id),
+      }))
+    }
+
+    if (selectedCourse !== 'all' && courseScopedSections.has(section)) {
+      nextRows = nextRows.filter((row) => {
+        const courseId = typeof row.course_id === 'string'
+          ? row.course_id
+          : isRow(row.project) && typeof row.project.course_id === 'string'
+            ? row.project.course_id
+            : isRow(row.assignment) && typeof row.assignment.course_id === 'string'
+              ? row.assignment.course_id
+              : ''
+        return courseId === selectedCourse
+      })
+    }
+    if (
+      selectedCategory !== 'all' &&
+      courseScopedSections.has(section)
+    ) {
+      const validCourseIds = new Set(
+        courses
+          .filter((course) => course.category_id === selectedCategory)
+          .map((course) => course.id),
+      )
+      nextRows = nextRows.filter((row) => {
+        const courseId = typeof row.course_id === 'string'
+          ? row.course_id
+          : isRow(row.project) && typeof row.project.course_id === 'string'
+            ? row.project.course_id
+            : isRow(row.assignment) && typeof row.assignment.course_id === 'string'
+              ? row.assignment.course_id
+              : ''
+        return validCourseIds.has(courseId)
+      })
+    }
+    setRows(nextRows)
+  }, [section, role, profile, selectedCourse, selectedCategory, courses])
+
+  const refresh = useCallback(async (showLoading = true) => {
+    if (showLoading) setLoading(true)
+    setError('')
+    try {
+      if (section === 'dashboard') await loadMetrics(profile)
+      await loadScopeOptions()
+      await loadSectionRows()
+    } catch (loadError) {
+      setError(
+        loadError instanceof Error
+          ? loadError.message
+          : 'Could not load this section. Please try again.',
+      )
+    } finally {
+      setLoading(false)
+    }
+  }, [section, profile, loadMetrics, loadScopeOptions, loadSectionRows])
+
+  useEffect(() => {
+    void Promise.resolve().then(() => refresh(false))
+  }, [refresh])
+
+  async function handleApproval(userId: string, nextStatus: 'approved' | 'rejected') {
+    if (!supabase) return
+    const rejectionReason = rejectionDrafts[userId]?.trim() || null
+    if (nextStatus === 'rejected' && !rejectionReason) {
+      setError('Add a brief reason before declining this request.')
+      return
+    }
+    setSaving(true)
+    setError('')
+    setNotice('')
+    const { error: updateError } = await supabase
+      .from('profiles')
+      .update({
+        approval_status: nextStatus,
+        rejection_reason: nextStatus === 'rejected' ? rejectionReason : null,
+        approved_by: nextStatus === 'approved' ? profile.id : null,
+        approved_at: nextStatus === 'approved' ? new Date().toISOString() : null,
+      })
+      .eq('id', userId)
+    setSaving(false)
+    if (updateError) {
+      setError(updateError.message)
+      return
+    }
+    setNotice(nextStatus === 'approved' ? 'Account approved.' : 'Request declined.')
+    await refresh()
+  }
+
+  async function assignTeacher(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!supabase || !assignmentCourseId || !assignmentTeacherId) {
+      setError('Choose both a course and an approved teacher.')
+      return
+    }
+    setSaving(true)
+    setError('')
+    const { error: assignmentError } = await supabase
+      .from('course_instructors')
+      .insert({
+        course_id: assignmentCourseId,
+        teacher_id: assignmentTeacherId,
+        assigned_by: profile.id,
+      })
+    setSaving(false)
+    if (assignmentError) {
+      setError(
+        assignmentError.code === '23505'
+          ? 'This teacher is already assigned to that course.'
+          : assignmentError.message,
+      )
+      return
+    }
+    setNotice('Teacher assigned to the course.')
+  }
+
+  async function createManagedUser(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!supabase || (section !== 'students' && section !== 'teachers')) return
+    setSaving(true)
+    setError('')
+    setNotice('')
+    const { error: invokeError } = await supabase.functions.invoke('admin-create-user', {
+      body: {
+        fullName: managedUserName.trim(),
+        email: managedUserEmail.trim(),
+        password: managedUserPassword,
+        role: section === 'students' ? 'student' : 'teacher',
+      },
+    })
+    setSaving(false)
+    if (invokeError) {
+      setError(invokeError.message)
+      return
+    }
+    setNotice(`${section === 'students' ? 'Student' : 'Teacher'} account created and approved.`)
+    closeUserForm()
+    await refresh()
+  }
+
+  function closeUserForm() {
+    if (saving) return
+    setUserFormOpen(false)
+    setManagedUserName('')
+    setManagedUserEmail('')
+    setManagedUserPassword('')
+    setError('')
+  }
+
+  async function publishCourse(courseId: string) {
+    if (!supabase) return
+    setSaving(true)
+    setError('')
+    const { error: publishError } = await supabase
+      .from('courses')
+      .update({ status: 'published' })
+      .eq('id', courseId)
+    setSaving(false)
+    if (publishError) {
+      setError(publishError.message)
+      return
+    }
+    setNotice('Course published.')
+    await refresh()
+  }
+
+  async function handleEnrollment(enrollmentId: string, status: 'approved' | 'rejected') {
+    if (!supabase) return
+    setSaving(true)
+    setError('')
+    const { error: updateError } = await supabase
+      .from('enrollments')
+      .update({ status, reviewed_by: profile.id, reviewed_at: new Date().toISOString() })
+      .eq('id', enrollmentId)
+    setSaving(false)
+    if (updateError) {
+      setError(updateError.message)
+      return
+    }
+    setNotice(`Enrollment ${status}.`)
+    await refresh()
+  }
+
+  async function requestEnrollment(courseId: string) {
+    if (!supabase) return
+    setSaving(true)
+    setError('')
+    const { error: requestError } = await supabase
+      .from('enrollments')
+      .insert({ course_id: courseId, student_id: profile.id, status: 'pending' })
+    setSaving(false)
+    if (requestError) {
+      setError(
+        requestError.code === '23505'
+          ? 'You have already requested or joined this course.'
+          : requestError.message,
+      )
+      return
+    }
+    setNotice('Enrollment request sent for administrator review.')
+    setEnrollmentStatus((previous) => ({ ...previous, [courseId]: 'pending' }))
+  }
+
+  async function createCourse(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!supabase || !courseCategory) {
+      setError('Choose a course category first.')
+      return
+    }
+    const slug = courseTitle
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/(^-|-$)/g, '')
+    if (!slug) {
+      setError('Enter a valid course title.')
+      return
+    }
+    setSaving(true)
+    setError('')
+    const { error: insertError } = await supabase.from('courses').insert({
+      title: courseTitle.trim(),
+      slug,
+      description: courseDescription.trim(),
+      category_id: courseCategory,
+      created_by: profile.id,
+      status: 'draft',
+    })
+    setSaving(false)
+    if (insertError) {
+      setError(insertError.code === '23505' ? 'A course with this title already exists.' : insertError.message)
+      return
+    }
+    setNotice('Course created as a draft.')
+    closeCourseForm()
+    await refresh()
+  }
+
+  function closeCourseForm() {
+    if (saving) return
+    setCourseFormOpen(false)
+    setCourseTitle('')
+    setCourseDescription('')
+    setCourseCategory('')
+    setError('')
+  }
+
+  async function createCategory(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!supabase) return
+    const slug = newCategoryName
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/(^-|-$)/g, '')
+    if (!slug) {
+      setError('Enter a valid category name.')
+      return
+    }
+    setSaving(true)
+    setError('')
+    const { error: insertError } = await supabase
+      .from('course_categories')
+      .insert({ name: newCategoryName.trim(), slug })
+    setSaving(false)
+    if (insertError) {
+      setError(insertError.code === '23505' ? 'That category already exists.' : insertError.message)
+      return
+    }
+    setNotice('Course category added.')
+    setNewCategoryName('')
+    await refresh()
+  }
+
+  async function handleLogout() {
+    setLoggingOut(true)
+    try {
+      await signOut()
+      navigate('/', { replace: true })
+    } catch (logoutError) {
+      setError(logoutError instanceof Error ? logoutError.message : 'Could not sign out.')
+      setLogoutConfirmationOpen(false)
+    } finally {
+      setLoggingOut(false)
+    }
+  }
+
+  const filterable = courseScopedSections.has(section)
+  const tableColumns = useMemo(() => {
+    if (section === 'students' || section === 'teachers') {
+      return ['full_name', 'email', 'approval_status', 'created_at']
+    }
+    if (section === 'courses' || section === 'my-courses') {
+      return ['title', 'category', 'status', 'duration_hours']
+    }
+    if (section === 'enrollments') return ['student', 'course', 'status', 'requested_at']
+    if (section === 'assignments' || section === 'projects' || section === 'my-projects') {
+      return ['title', 'course', 'status', 'due_at', 'total_marks']
+    }
+    if (section === 'student-submissions') {
+      return ['student', 'assignment', 'course', 'status', 'submitted_at', 'score']
+    }
+    if (section === 'submit-projects') {
+      return ['project', 'status', 'submitted_at', 'score', 'feedback']
+    }
+    if (section.startsWith('quizzes')) {
+      return ['title', 'course', 'status', 'time_limit_minutes', 'total_marks', 'passing_marks', 'opens_at', 'closes_at']
+    }
+    if (section.includes('results')) {
+      return ['student', 'course', 'assignment_marks', 'project_marks', 'quiz_marks', 'exam_marks', 'total_marks', 'percentage', 'grade', 'feedback']
+    }
+    if (section === 'certificates') {
+      return ['certificate_id', 'student', 'course', 'completion_date', 'status']
+    }
+    if (section === 'announcements') return ['title', 'course', 'published_at', 'body']
+    if (section === 'calendar') return ['title', 'course', 'starts_at', 'ends_at', 'description']
+    if (section === 'notifications') return ['title', 'created_at', 'read_at', 'body']
+    if (section === 'settings') return ['key', 'value', 'updated_at']
+    if (section === 'profile' || section === 'my-profile') {
+      return ['full_name', 'email', 'role', 'approval_status', 'created_at']
+    }
+    return ['title', 'course', 'lesson_type', 'duration_minutes', 'is_published']
+  }, [section])
+
+  const filteredRows = useMemo(() => {
+    if (section === 'students' || section === 'teachers') {
+      return rows.filter((row) =>
+        selectedStatus === 'all' ? true : row.approval_status === selectedStatus,
+      )
+    }
+    return rows
+  }, [rows, section, selectedStatus])
+  const logoutButton = (
+    <button
+      className="sidebar-logout"
+      onClick={() => setLogoutConfirmationOpen(true)}
+      type="button"
+    >
+      <LogOut size={17} />
+      <span>Sign out</span>
+    </button>
+  )
+
+  return (
+    <div className="dashboard-shell">
+      {mobileOpen && (
+        <button
+          aria-label="Close navigation menu"
+          className="sidebar-backdrop"
+          onClick={() => {
+            setMobileOpen(false)
+            setNotice('')
+          }}
+          type="button"
+        />
+      )}
+      <aside className={`dashboard-sidebar ${mobileOpen ? 'dashboard-sidebar-open' : ''}`}>
+        <div className="dashboard-brand">
+          <img src={logoUrl} alt="" />
+          <div>
+            <strong>INNOVEXA.LMS</strong>
+            <span>Learn. Grow. Innovate.</span>
+          </div>
+          <button
+            aria-label="Close navigation menu"
+            className="sidebar-close"
+            onClick={() => setMobileOpen(false)}
+            type="button"
+          >
+            <X size={19} />
+          </button>
+        </div>
+        <div className="sidebar-user">
+          <span className="sidebar-avatar">{profile.full_name.slice(0, 1).toUpperCase()}</span>
+          <span className="sidebar-user-copy">
+            <strong>{profile.full_name}</strong>
+            <span>{role[0].toUpperCase() + role.slice(1)} portal</span>
+          </span>
+          <ChevronDown size={15} />
+        </div>
+        <nav aria-label={`${role} navigation`} className="dashboard-nav">
+          {items.map(({ id, label, icon: Icon }) => (
+            <NavLink
+              className={({ isActive }) => `dashboard-nav-link${isActive ? ' active' : ''}`}
+              end={id === 'dashboard'}
+              key={id}
+              onClick={() => setMobileOpen(false)}
+              to={`${dashboardBase}${id === 'dashboard' ? '' : `/${id}`}`}
+            >
+              <Icon size={17} />
+              <span>{label}</span>
+            </NavLink>
+          ))}
+        </nav>
+        <div className="sidebar-footer">
+          <span>INNOVEXA.LMS · 1.0</span>
+          {logoutButton}
+        </div>
+      </aside>
+
+      <div className="dashboard-main">
+        <header className="dashboard-topbar">
+          <button
+            aria-label="Open navigation menu"
+            className="mobile-menu-button"
+            onClick={() => setMobileOpen(true)}
+            type="button"
+          >
+            <Menu size={21} />
+          </button>
+          <div className="topbar-title">
+            <span>Learning management</span>
+            <strong>{activeItem.label}</strong>
+          </div>
+          <div className="topbar-actions">
+            <span className="topbar-role">{role}</span>
+            <button className="topbar-icon-button" onClick={() => void refresh()} title="Refresh data" type="button">
+              <Activity size={17} />
+            </button>
+            <button
+              aria-label="Sign out"
+              className="topbar-avatar"
+              onClick={() => setLogoutConfirmationOpen(true)}
+              title="Sign out"
+              type="button"
+            >
+              {profile.full_name.slice(0, 1).toUpperCase()}
+            </button>
+          </div>
+        </header>
+
+        <main className="dashboard-content">
+          <div className="dashboard-page-heading">
+            <div>
+              <p className="dashboard-eyebrow">{role} workspace</p>
+              <h1>
+                {section === 'dashboard'
+                  ? role === 'admin'
+                    ? 'Welcome to Innovexa Admin Workspace'
+                    : `Welcome, ${profile.full_name.split(' ')[0]}`
+                  : activeItem.label}
+              </h1>
+              <p>
+                {section === 'dashboard'
+                  ? role === 'admin'
+                    ? 'Your institute at a glance. Manage learners, educators, and courses from one workspace.'
+                    : role === 'teacher'
+                      ? 'Your assigned learning spaces and work to review.'
+                      : 'Pick up where you left off in your learning journey.'
+                  : 'Your data is scoped to the access granted for your account.'}
+              </p>
+            </div>
+            <button className="dashboard-refresh" disabled={loading} onClick={() => void refresh()} type="button">
+              <Activity size={16} />
+              Refresh
+            </button>
+          </div>
+
+          {error && !userFormOpen && !courseFormOpen && (
+            <div className="dashboard-alert dashboard-alert-error" role="alert">
+              <AlertCircle size={18} />
+              <span>{error}</span>
+              <button onClick={() => setError('')} type="button" aria-label="Dismiss error">
+                <X size={16} />
+              </button>
+            </div>
+          )}
+          {notice && (
+            <div className="dashboard-alert dashboard-alert-success" role="status">
+              <Check size={18} />
+              <span>{notice}</span>
+              <button onClick={() => setNotice('')} type="button" aria-label="Dismiss notification">
+                <X size={16} />
+              </button>
+            </div>
+          )}
+
+          {section === 'dashboard' && (
+            <section aria-label="Dashboard statistics" className="metric-grid">
+              {metrics.map(({ label, value, icon: Icon, tone }) => (
+                <article className="metric-card" key={label}>
+                  <span className={`metric-icon metric-${tone}`}>
+                    <Icon size={20} />
+                  </span>
+                  <span className="metric-label">{label}</span>
+                  <strong>{loading ? '—' : value ?? '—'}</strong>
+                  <span className="metric-footnote">Live Supabase data</span>
+                </article>
+              ))}
+            </section>
+          )}
+
+          {(section === 'students' || section === 'teachers') && role === 'admin' && (
+            <section className="data-panel">
+              <div className="panel-heading">
+                <div>
+                  <h2>{section === 'students' ? 'Student accounts' : 'Teacher accounts'}</h2>
+                  <p>Review account requests and manage approval status.</p>
+                </div>
+                <div className="panel-heading-actions">
+                  <button
+                    className="dashboard-primary-button"
+                    onClick={() => {
+                      setError('')
+                      setUserFormOpen(true)
+                    }}
+                    type="button"
+                  >
+                    <Plus size={15} /> Add {section === 'students' ? 'student' : 'teacher'}
+                  </button>
+                  <div className="segmented-control" aria-label="Filter accounts">
+                    {['pending', 'approved', 'rejected', 'all'].map((status) => (
+                      <button
+                        aria-pressed={selectedStatus === status}
+                        className={selectedStatus === status ? 'selected' : ''}
+                        key={status}
+                        onClick={() => setSelectedStatus(status)}
+                        type="button"
+                      >
+                        {status === 'all' ? 'All' : status[0].toUpperCase() + status.slice(1)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+              {renderTable(filteredRows, tableColumns, loading)}
+              {filteredRows.some((row) => row.approval_status === 'pending') && (
+                <div className="approval-row-list">
+                  {filteredRows
+                    .filter((row) => row.approval_status === 'pending')
+                    .map((row) => (
+                      <article className="approval-request-card" key={String(row.id)}>
+                        <div className="approval-request-copy">
+                          <strong>{displayCell(row.full_name)}</strong>
+                          <span>{displayCell(row.email)}</span>
+                          <small>Pending approval</small>
+                        </div>
+                        <div className="approval-request-actions">
+                          <button
+                            className="small-action small-action-approve"
+                            disabled={saving}
+                            onClick={() => void handleApproval(String(row.id), 'approved')}
+                            type="button"
+                          >
+                            <Check size={15} /> Approve
+                          </button>
+                          <input
+                            aria-label={`Rejection reason for ${displayCell(row.full_name)}`}
+                            className="rejection-reason-input"
+                            onChange={(event) =>
+                              setRejectionDrafts((previous) => ({
+                                ...previous,
+                                [String(row.id)]: event.target.value,
+                              }))
+                            }
+                            placeholder="Reason required to decline"
+                            value={rejectionDrafts[String(row.id)] || ''}
+                          />
+                          <button
+                            className="small-action small-action-reject"
+                            disabled={saving}
+                            onClick={() => void handleApproval(String(row.id), 'rejected')}
+                            type="button"
+                          >
+                            <X size={15} /> Decline
+                          </button>
+                        </div>
+                      </article>
+                    ))}
+                </div>
+              )}
+            </section>
+          )}
+
+          {section === 'courses' && role === 'admin' && (
+            <section className="data-panel">
+              <div className="panel-heading">
+                <div>
+                  <h2>Course catalog</h2>
+                  <p>Manage a category-driven course catalog.</p>
+                </div>
+                <button
+                  className="dashboard-primary-button"
+                  onClick={() => {
+                    setError('')
+                    setCourseFormOpen(true)
+                  }}
+                  type="button"
+                >
+                  <Plus size={16} /> Add course
+                </button>
+              </div>
+              <div className="course-management-tools">
+              <form className="course-assignment-form" onSubmit={assignTeacher}>
+                <div className="course-tool-heading">
+                  <strong>Assign an instructor</strong>
+                  <span>Connect an approved teacher to a course.</span>
+                </div>
+                <label>
+                  Course
+                  <select
+                    onChange={(event) => setAssignmentCourseId(event.target.value)}
+                    required
+                    value={assignmentCourseId}
+                  >
+                    <option value="">Choose a course</option>
+                    {courses.map((course) => (
+                      <option key={course.id} value={course.id}>{course.title}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Approved teacher
+                  <select
+                    onChange={(event) => setAssignmentTeacherId(event.target.value)}
+                    required
+                    value={assignmentTeacherId}
+                  >
+                    <option value="">Choose a teacher</option>
+                    {teachers.map((teacher) => (
+                      <option key={teacher.id} value={teacher.id}>
+                        {teacher.full_name} · {teacher.email}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button className="small-action" disabled={saving} type="submit">
+                  <Users size={15} /> Assign teacher
+                </button>
+              </form>
+              <form className="inline-category-form" onSubmit={createCategory}>
+                <div className="course-tool-heading">
+                  <strong>Course categories</strong>
+                  <span>Add categories as your training catalog grows.</span>
+                </div>
+                <input
+                  id="newCategory"
+                  aria-label="New course category"
+                  maxLength={80}
+                  onChange={(event) => setNewCategoryName(event.target.value)}
+                  placeholder="e.g. Web Development"
+                  value={newCategoryName}
+                />
+                <button className="small-action" disabled={saving} type="submit">
+                  <Plus size={15} /> Add category
+                </button>
+              </form>
+              </div>
+              {renderTable(rows, tableColumns, loading)}
+              {!loading && rows.some((row) => row.status === 'draft') && (
+                <div className="approval-row-list">
+                  {rows.filter((row) => row.status === 'draft').map((row) => (
+                    <article className="approval-request-card" key={String(row.id)}>
+                      <div className="approval-request-copy">
+                        <strong>{displayCell(row.title)}</strong>
+                        <span>Draft · {displayCell(row.category)}</span>
+                      </div>
+                      <button
+                        className="small-action small-action-approve"
+                        disabled={saving}
+                        onClick={() => void publishCourse(String(row.id))}
+                        type="button"
+                      >
+                        <Check size={15} /> Publish course
+                      </button>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
+
+          {section === 'my-courses' && role === 'student' && (
+            <section className="course-card-grid">
+              {loading ? (
+                <div className="empty-state">Loading available courses…</div>
+              ) : rows.length === 0 ? (
+                <div className="empty-state">
+                  <BookOpen size={25} />
+                  <strong>No published courses yet</strong>
+                  <span>New courses will appear here when the institute publishes them.</span>
+                </div>
+              ) : rows.map((row) => {
+                const courseId = String(row.id)
+                const currentStatus = enrollmentStatus[courseId]
+                return (
+                  <article className="course-learner-card" key={courseId}>
+                    <span className="course-learner-icon"><BookOpenCheck size={20} /></span>
+                    <span className="course-category-label">
+                      {displayCell(row.category)}
+                    </span>
+                    <h2>{displayCell(row.title)}</h2>
+                    <span className={`status-pill status-${currentStatus || 'available'}`}>
+                      {currentStatus || 'Available to enroll'}
+                    </span>
+                    {!currentStatus && (
+                      <button
+                        className="dashboard-primary-button"
+                        disabled={saving}
+                        onClick={() => void requestEnrollment(courseId)}
+                        type="button"
+                      >
+                        Request enrollment <ArrowRight size={15} />
+                      </button>
+                    )}
+                  </article>
+                )
+              })}
+            </section>
+          )}
+
+          {section === 'enrollments' && role === 'admin' && (
+            <section className="data-panel">
+              <div className="panel-heading">
+                <div>
+                  <h2>Enrollment requests</h2>
+                  <p>Approve course access requests separately from account approval.</p>
+                </div>
+              </div>
+              {renderTable(rows, tableColumns, loading)}
+              <div className="approval-row-list">
+                {rows.filter((row) => row.status === 'pending').map((row) => (
+                  <article className="approval-request-card" key={String(row.id)}>
+                    <div className="approval-request-copy">
+                      <strong>{displayCell(row.student)}</strong>
+                      <span>{displayCell(row.course)}</span>
+                      <small>Enrollment pending</small>
+                    </div>
+                    <div className="approval-request-actions">
+                      <button
+                        className="small-action small-action-approve"
+                        disabled={saving}
+                        onClick={() => void handleEnrollment(String(row.id), 'approved')}
+                        type="button"
+                      >
+                        <Check size={15} /> Approve
+                      </button>
+                      <button
+                        className="small-action small-action-reject"
+                        disabled={saving}
+                        onClick={() => void handleEnrollment(String(row.id), 'rejected')}
+                        type="button"
+                      >
+                        <X size={15} /> Decline
+                      </button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {section !== 'dashboard' &&
+            !((section === 'students' || section === 'teachers') && role === 'admin') &&
+            !(section === 'courses' && role === 'admin') &&
+            !(section === 'my-courses' && role === 'student') &&
+            !(section === 'enrollments' && role === 'admin') && (
+              <section className="data-panel">
+                <div className="panel-heading">
+                  <div>
+                    <h2>{activeItem.label}</h2>
+                    <p>
+                      {section.startsWith('results') || section === 'my-results' ||
+                       section === 'certificates' || section.startsWith('quizzes') ||
+                       section === 'assignments' || section === 'projects'
+                        ? 'Course-scoped records. Access is enforced by Supabase Row Level Security.'
+                        : 'Records shown here are loaded from Supabase and filtered by your role.'}
+                    </p>
+                  </div>
+                </div>
+                {filterable && (
+                  <div className="course-filter-bar">
+                    <label>
+                      <span>Category</span>
+                      <select
+                        onChange={(event) => {
+                          setSelectedCategory(event.target.value)
+                          setSelectedCourse('all')
+                        }}
+                        value={selectedCategory}
+                      >
+                        <option value="all">All categories</option>
+                        {categories.map((category) => (
+                          <option key={category.id} value={category.id}>{category.name}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      <span>Course</span>
+                      <select
+                        onChange={(event) => setSelectedCourse(event.target.value)}
+                        value={selectedCourse}
+                      >
+                        <option value="all">All courses</option>
+                        {filteredCourses.map((course) => (
+                          <option key={course.id} value={course.id}>{course.title}</option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                )}
+                {role === 'admin' &&
+                  ['assignments', 'projects', 'quizzes-exams', 'results-gradebook'].includes(section) && (
+                    <div className="audit-note">
+                      <ShieldCheck size={16} />
+                      Read-only oversight: only assigned teachers can create, edit, or grade course assessments.
+                    </div>
+                  )}
+                {section === 'assignments' && role === 'teacher' && (
+                  <AssessmentCreator
+                    kind="assignment"
+                    courses={courses}
+                    preselectedCourse={selectedCourse}
+                    teacherId={profile.id}
+                    onCreated={() => void refresh()}
+                  />
+                )}
+                {section === 'projects' && role === 'teacher' && (
+                  <AssessmentCreator
+                    kind="project"
+                    courses={courses}
+                    preselectedCourse={selectedCourse}
+                    teacherId={profile.id}
+                    onCreated={() => void refresh()}
+                  />
+                )}
+                {section === 'quizzes-tests' && role === 'teacher' && (
+                  <TeacherQuizPanel
+                    courses={courses}
+                    preselectedCourse={selectedCourse}
+                    teacherId={profile.id}
+                  />
+                )}
+                {section === 'announcements' && role !== 'student' && (
+                  <AnnouncementComposer
+                    role={role}
+                    userId={profile.id}
+                    courses={courses}
+                    onChanged={() => void refresh(false)}
+                  />
+                )}
+                {section === 'calendar' && role !== 'student' && (
+                  <CalendarEventComposer
+                    role={role}
+                    userId={profile.id}
+                    courses={courses}
+                    onChanged={() => void refresh(false)}
+                  />
+                )}
+                {section === 'quizzes-exams' && role === 'student' && (
+                  loading ? (
+                    <div className="table-loading" role="status">
+                      <span className="loading-spinner" /> Loading quizzes…
+                    </div>
+                  ) : (
+                    <StudentQuizPanel
+                      rows={rows}
+                      studentId={profile.id}
+                      onChanged={() => void refresh(false)}
+                    />
+                  )
+                )}
+                {[
+                  'video-lectures',
+                  'coding-lessons',
+                  'study-materials',
+                  'coding-exercises',
+                ].includes(section) && role === 'teacher' && (
+                  <LessonCreator
+                    courses={courses}
+                    initialType={
+                      section === 'video-lectures'
+                        ? 'video'
+                        : section === 'coding-lessons' || section === 'coding-exercises'
+                          ? 'coding'
+                          : 'reading'
+                    }
+                    preselectedCourse={selectedCourse}
+                    onCreated={() => void refresh()}
+                  />
+                )}
+                {[
+                  'video-lectures',
+                  'coding-classroom',
+                  'programming-notes',
+                  'coding-exercises',
+                ].includes(section) && role === 'student' ? (
+                  <div className="work-card-list">
+                    {loading ? (
+                      <div className="table-loading" role="status">
+                        <span className="loading-spinner" /> Loading lessons…
+                      </div>
+                    ) : rows.length === 0 ? (
+                      <div className="empty-state">
+                        <BookOpen size={24} />
+                        <strong>No lessons published</strong>
+                        <span>Published course lessons will appear here.</span>
+                      </div>
+                    ) : rows.map((row) => (
+                      <LessonCard
+                        key={String(row.id)}
+                        row={row}
+                        studentId={profile.id}
+                      />
+                    ))}
+                  </div>
+                ) : (section === 'assignments' || section === 'my-projects') && role === 'student' ? (
+                  <div className="work-card-list">
+                    {loading ? (
+                      <div className="table-loading" role="status">
+                        <span className="loading-spinner" /> Loading work…
+                      </div>
+                    ) : rows.length === 0 ? (
+                      <div className="empty-state">
+                        <ClipboardList size={24} />
+                        <strong>No published work</strong>
+                        <span>Published work for your enrolled courses will appear here.</span>
+                      </div>
+                    ) : rows.map((row) => (
+                      <StudentWorkCard
+                        key={String(row.id)}
+                        row={row}
+                        studentId={profile.id}
+                        kind={section === 'assignments' ? 'assignment' : 'project'}
+                        onSubmitted={() => void refresh(false)}
+                      />
+                    ))}
+                  </div>
+                ) : section === 'student-submissions' && role === 'teacher' ? (
+                  <div className="work-card-list">
+                    {loading ? (
+                      <div className="table-loading" role="status">
+                        <span className="loading-spinner" /> Loading submissions…
+                      </div>
+                    ) : rows.length === 0 ? (
+                      <div className="empty-state">
+                        <ClipboardCheck size={24} />
+                        <strong>No submissions to review</strong>
+                        <span>Submitted assignment work from your courses will appear here.</span>
+                      </div>
+                    ) : rows.map((row) => (
+                      <SubmissionReviewCard
+                        key={String(row.id)}
+                        row={row}
+                        onGraded={() => void refresh(false)}
+                      />
+                    ))}
+                  </div>
+                ) : section === 'certificates' && role === 'admin' ? (
+                  <CertificateAdminPanel
+                    courses={filteredCourses}
+                    rows={rows}
+                    adminId={profile.id}
+                    onChanged={() => void refresh()}
+                  />
+                ) : section === 'certificates' && role === 'student' ? (
+                  <div className="certificate-grid">
+                    {loading ? (
+                      <div className="table-loading" role="status">
+                        <span className="loading-spinner" /> Loading certificates…
+                      </div>
+                    ) : rows.length === 0 ? (
+                      <div className="empty-state">
+                        <Award size={24} />
+                        <strong>No certificates yet</strong>
+                        <span>Certificates issued by the institute will appear here.</span>
+                      </div>
+                    ) : rows.map((row) => (
+                      <CertificateCard key={String(row.id)} row={row} />
+                    ))}
+                  </div>
+                ) : section === 'profile' || section === 'my-profile' ? (
+                  <ProfileEditor profile={profile} onUpdated={() => void refresh()} />
+                ) : (
+                  renderTable(rows, tableColumns, loading)
+                )}
+              </section>
+            )}
+
+          {section === 'dashboard' && role === 'admin' && (
+            <section className="dashboard-bottom-grid">
+              <article className="data-panel">
+                <div className="panel-heading">
+                  <div>
+                    <h2>Approval queues</h2>
+                    <p>Review new account requests by portal.</p>
+                  </div>
+                </div>
+                <div className="quick-links">
+                  <Link to={`${dashboardBase}/students`}>
+                    <GraduationCap size={18} /> Student requests <ArrowRight size={15} />
+                  </Link>
+                  <Link to={`${dashboardBase}/teachers`}>
+                    <Users size={18} /> Teacher requests <ArrowRight size={15} />
+                  </Link>
+                  <Link to={`${dashboardBase}/enrollments`}>
+                    <BookOpen size={18} /> Course enrollment requests <ArrowRight size={15} />
+                  </Link>
+                </div>
+              </article>
+              <article className="dashboard-welcome-card">
+                <span className="metric-icon metric-teal"><ShieldCheck size={20} /></span>
+                <h2>Secure by role</h2>
+                <p>Account approvals, course access, and data visibility are checked by Supabase policies—not just the interface.</p>
+              </article>
+            </section>
+          )}
+
+          {section === 'dashboard' && role !== 'admin' && (
+            <section className="dashboard-bottom-grid">
+              <article className="dashboard-welcome-card dashboard-welcome-wide">
+                <span className="metric-icon metric-teal">
+                  {role === 'teacher' ? <BookOpenCheck size={20} /> : <GraduationCap size={20} />}
+                </span>
+                <h2>{role === 'teacher' ? 'Your teaching space' : 'Your learning space'}</h2>
+                <p>
+                  {role === 'teacher'
+                    ? 'Courses and student work are limited to the courses assigned to you.'
+                    : 'Course materials and assessments become available when your enrollment is approved.'}
+                </p>
+                <Link className="dashboard-text-link" to={`${dashboardBase}/${role === 'teacher' ? 'my-courses' : 'my-courses'}`}>
+                  Open my courses <ArrowRight size={15} />
+                </Link>
+              </article>
+            </section>
+          )}
+        </main>
+      </div>
+      {userFormOpen && (section === 'students' || section === 'teachers') && (
+        <DashboardModal
+          closeDisabled={saving}
+          description={`Create an approved ${section === 'students' ? 'student' : 'teacher'} account for your institute.`}
+          onClose={closeUserForm}
+          title={`Add ${section === 'students' ? 'student' : 'teacher'}`}
+        >
+          <form className="dashboard-form dashboard-modal-form" onSubmit={createManagedUser}>
+            {error && <div className="dashboard-alert dashboard-alert-error modal-form-error" role="alert">{error}</div>}
+            <label className="dashboard-form-wide">
+              Full name
+              <input
+                autoComplete="name"
+                autoFocus
+                maxLength={120}
+                minLength={2}
+                onChange={(event) => setManagedUserName(event.target.value)}
+                required
+                value={managedUserName}
+              />
+            </label>
+            <label className="dashboard-form-wide">
+              Email address
+              <input
+                autoComplete="email"
+                onChange={(event) => setManagedUserEmail(event.target.value)}
+                required
+                type="email"
+                value={managedUserEmail}
+              />
+            </label>
+            <label className="dashboard-form-wide">
+              Temporary password
+              <input
+                autoComplete="new-password"
+                minLength={12}
+                onChange={(event) => setManagedUserPassword(event.target.value)}
+                required
+                type="password"
+                value={managedUserPassword}
+              />
+            </label>
+            <div className="dashboard-form-actions">
+              <button className="dashboard-secondary-button" disabled={saving} onClick={closeUserForm} type="button">
+                Cancel
+              </button>
+              <button className="dashboard-primary-button" disabled={saving} type="submit">
+                {saving ? 'Creating…' : 'Create approved account'}
+              </button>
+            </div>
+          </form>
+        </DashboardModal>
+      )}
+      {courseFormOpen && section === 'courses' && (
+        <DashboardModal
+          closeDisabled={saving}
+          description="Add a course to the catalog. New courses are saved as drafts until you publish them."
+          onClose={closeCourseForm}
+          title="Create a course"
+        >
+          <form className="dashboard-form dashboard-modal-form" onSubmit={createCourse}>
+            {error && <div className="dashboard-alert dashboard-alert-error modal-form-error" role="alert">{error}</div>}
+            <label className="dashboard-form-wide">
+              Course title
+              <input
+                autoFocus
+                maxLength={160}
+                onChange={(event) => setCourseTitle(event.target.value)}
+                required
+                value={courseTitle}
+              />
+            </label>
+            <label className="dashboard-form-wide">
+              Category
+              <select
+                onChange={(event) => setCourseCategory(event.target.value)}
+                required
+                value={courseCategory}
+              >
+                <option value="">Choose a category</option>
+                {categories.map((category) => (
+                  <option key={category.id} value={category.id}>{category.name}</option>
+                ))}
+              </select>
+            </label>
+            <label className="dashboard-form-wide">
+              Description
+              <textarea
+                onChange={(event) => setCourseDescription(event.target.value)}
+                rows={4}
+                value={courseDescription}
+              />
+            </label>
+            <div className="dashboard-form-actions">
+              <button className="dashboard-secondary-button" disabled={saving} onClick={closeCourseForm} type="button">
+                Cancel
+              </button>
+              <button className="dashboard-primary-button" disabled={saving || categories.length === 0} type="submit">
+                {saving ? 'Saving…' : 'Create draft course'}
+              </button>
+            </div>
+            {categories.length === 0 && (
+              <p className="dashboard-form-note">
+                Add a course category in Course tools before creating a course.
+              </p>
+            )}
+          </form>
+        </DashboardModal>
+      )}
+      {logoutConfirmationOpen && (
+        <DashboardModal
+          closeDisabled={loggingOut}
+          description="You can sign back in anytime to continue managing your institute."
+          onClose={() => setLogoutConfirmationOpen(false)}
+          title="Sign out of INNOVEXA.LMS?"
+        >
+          <div className="logout-confirmation">
+            <p>Are you sure you want to sign out?</p>
+            <div className="dashboard-form-actions">
+              <button
+                autoFocus
+                className="dashboard-secondary-button"
+                disabled={loggingOut}
+                onClick={() => setLogoutConfirmationOpen(false)}
+                type="button"
+              >
+                Cancel
+              </button>
+              <button
+                className="dashboard-danger-button"
+                disabled={loggingOut}
+                onClick={() => void handleLogout()}
+                type="button"
+              >
+                <LogOut size={15} />
+                {loggingOut ? 'Signing out…' : 'Sign out'}
+              </button>
+            </div>
+          </div>
+        </DashboardModal>
+      )}
+    </div>
+  )
+}
+
+function DashboardModal({
+  title,
+  description,
+  onClose,
+  closeDisabled = false,
+  children,
+}: {
+  title: string
+  description: string
+  onClose: () => void
+  closeDisabled?: boolean
+  children: ReactNode
+}) {
+  useEffect(() => {
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      document.body.style.overflow = previousOverflow
+    }
+  }, [])
+
+  return (
+    <div
+      className="dashboard-modal-backdrop"
+      onClick={(event) => {
+        if (event.target === event.currentTarget && !closeDisabled) onClose()
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && !closeDisabled) onClose()
+      }}
+      role="presentation"
+    >
+      <section
+        aria-labelledby="dashboard-modal-title"
+        aria-modal="true"
+        aria-describedby="dashboard-modal-description"
+        className="dashboard-modal"
+        role="dialog"
+      >
+        <header className="dashboard-modal-header">
+          <div>
+            <h2 id="dashboard-modal-title">{title}</h2>
+            <p id="dashboard-modal-description">{description}</p>
+          </div>
+          <button
+            aria-label="Close dialog"
+            className="dashboard-modal-close"
+            disabled={closeDisabled}
+            onClick={onClose}
+            type="button"
+          >
+            <X size={18} />
+          </button>
+        </header>
+        {children}
+      </section>
+    </div>
+  )
+}
+
+function renderTable(data: Row[], columns: string[], loading: boolean) {
+  if (loading) {
+    return (
+      <div className="table-loading" role="status">
+        <span className="loading-spinner" />
+        Loading records…
+      </div>
+    )
+  }
+  if (data.length === 0) {
+    return (
+      <div className="empty-state">
+        <AlignLeft size={24} />
+        <strong>No records to show</strong>
+        <span>When data is available for this section, it will appear here.</span>
+      </div>
+    )
+  }
+  return (
+    <div className="responsive-table-wrap">
+      <table className="dashboard-table">
+        <thead>
+          <tr>
+            {columns.map((column) => (
+              <th key={column}>{column.replaceAll('_', ' ')}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {data.map((row, index) => (
+            <tr key={typeof row.id === 'string' ? row.id : `row-${index}`}>
+              {columns.map((column) => {
+                const value = row[column]
+                const text = displayCell(value)
+                const isStatus = column.includes('status')
+                return (
+                  <td key={column}>
+                    {isStatus ? (
+                      <span className={`status-pill status-${text.toLowerCase()}`}>{text}</span>
+                    ) : column === 'certificate_id' && typeof value === 'string' ? (
+                      <Link className="dashboard-text-link" to={`/verify/${encodeURIComponent(value)}`}>
+                        {value}
+                      </Link>
+                    ) : text}
+                  </td>
+                )
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+function LessonCreator({
+  courses,
+  initialType,
+  preselectedCourse,
+  onCreated,
+}: {
+  courses: CourseChoice[]
+  initialType: 'video' | 'coding' | 'reading'
+  preselectedCourse: string
+  onCreated: () => void
+}) {
+  const [courseId, setCourseId] = useState(preselectedCourse === 'all' ? '' : preselectedCourse)
+  const [modules, setModules] = useState<Row[]>([])
+  const [moduleId, setModuleId] = useState('')
+  const [moduleTitle, setModuleTitle] = useState('')
+  const [title, setTitle] = useState('')
+  const [description, setDescription] = useState('')
+  const [content, setContent] = useState('')
+  const [videoUrl, setVideoUrl] = useState('')
+  const [duration, setDuration] = useState('')
+  const [material, setMaterial] = useState<File | null>(null)
+  const [sourceCode, setSourceCode] = useState<File | null>(null)
+  const [loadingModules, setLoadingModules] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let active = true
+    async function loadModules() {
+      if (!supabase || !courseId) {
+        setModules([])
+        return
+      }
+      setLoadingModules(true)
+      const { data, error: queryError } = await supabase
+        .from('modules')
+        .select('id, title, position')
+        .eq('course_id', courseId)
+        .order('position')
+      if (!active) return
+      setLoadingModules(false)
+      if (queryError) {
+        setError(queryError.message)
+        return
+      }
+      setModules(rowsFrom(data))
+    }
+    void loadModules()
+    return () => {
+      active = false
+    }
+  }, [courseId])
+
+  async function create(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!supabase || !courseId) {
+      setError('Choose an assigned course.')
+      return
+    }
+    const client = supabase
+    const fileError = [material, sourceCode]
+      .filter((file): file is File => file !== null)
+      .map((file) => validateUpload(file, 50 * 1024 * 1024))
+      .find(Boolean)
+    if (fileError) {
+      setError(fileError)
+      return
+    }
+    let validatedVideoUrl = ''
+    if (initialType === 'video' && videoUrl.trim()) {
+      try {
+        const parsed = new URL(videoUrl.trim())
+        if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error()
+        validatedVideoUrl = parsed.toString()
+      } catch {
+        setError('Use a valid HTTPS or HTTP video URL.')
+        return
+      }
+    }
+    if (initialType === 'video' && !validatedVideoUrl && !material) {
+      setError('Add a video URL or upload a video file.')
+      return
+    }
+
+    setSaving(true)
+    setError('')
+    let createdModuleId: string | null = null
+    const uploadedPaths: string[] = []
+    try {
+      let selectedModuleId = moduleId
+      if (moduleId === 'new') {
+        if (moduleTitle.trim().length < 2) {
+          throw new Error('Enter a module title with at least 2 characters.')
+        }
+        const { data: moduleRow, error: moduleError } = await client
+          .from('modules')
+          .insert({
+            course_id: courseId,
+            title: moduleTitle.trim(),
+            position: modules.length,
+            is_published: true,
+          })
+          .select('id')
+          .single()
+        if (moduleError) throw moduleError
+        selectedModuleId = moduleRow.id
+        createdModuleId = moduleRow.id
+      }
+      if (!selectedModuleId) throw new Error('Choose or create a course module.')
+
+      const uploadFile = async (file: File | null) => {
+        if (!file) return null
+        const path = `${courseId}/lessons/${crypto.randomUUID()}-${safeUploadName(file)}`
+        const { error: uploadError } = await client.storage
+          .from('course-materials')
+          .upload(path, file, { contentType: file.type, upsert: false })
+        if (uploadError) throw uploadError
+        uploadedPaths.push(path)
+        return path
+      }
+      const materialPath = await uploadFile(material)
+      const sourceCodePath = await uploadFile(sourceCode)
+      const { count, error: countError } = await client
+        .from('lessons')
+        .select('id', { count: 'exact', head: true })
+        .eq('module_id', selectedModuleId)
+      if (countError) throw countError
+      const { error: lessonError } = await client.from('lessons').insert({
+        module_id: selectedModuleId,
+        title: title.trim(),
+        description: description.trim(),
+        content: content.trim(),
+        lesson_type: initialType,
+        video_url: validatedVideoUrl || null,
+        material_path: materialPath,
+        source_code_path: sourceCodePath,
+        duration_minutes: duration ? Number(duration) : null,
+        position: count ?? 0,
+        is_published: true,
+      })
+      if (lessonError) throw lessonError
+
+      setTitle('')
+      setDescription('')
+      setContent('')
+      setVideoUrl('')
+      setDuration('')
+      setMaterial(null)
+      setSourceCode(null)
+      if (createdModuleId) {
+        setModules((previous) => [
+          ...previous,
+          { id: createdModuleId, title: moduleTitle.trim(), position: previous.length },
+        ])
+      }
+      setModuleId(selectedModuleId)
+      setModuleTitle('')
+      onCreated()
+    } catch (createError) {
+      const issues: string[] = [
+        createError instanceof Error ? createError.message : 'Could not create this lesson.',
+      ]
+      if (uploadedPaths.length) {
+        const { error: cleanupError } = await client.storage
+          .from('course-materials')
+          .remove(uploadedPaths)
+        if (cleanupError) issues.push(`Uploaded-file cleanup failed: ${cleanupError.message}`)
+      }
+      if (createdModuleId) {
+        const { error: cleanupError } = await client
+          .from('modules')
+          .delete()
+          .eq('id', createdModuleId)
+        if (cleanupError) issues.push(`Empty-module cleanup failed: ${cleanupError.message}`)
+      }
+      setError(issues.join(' '))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <form className="dashboard-form assessment-creator" onSubmit={(event) => void create(event)}>
+      <div className="dashboard-form-heading">
+        <strong>Create a course lesson</strong>
+        <span>Published immediately to students enrolled in the selected course.</span>
+      </div>
+      {error && <div className="notice notice-error" role="alert">{error}</div>}
+      <label>
+        Course
+        <select onChange={(event) => {
+          setCourseId(event.target.value)
+          setModuleId('')
+        }} required value={courseId}>
+          <option value="">Choose an assigned course</option>
+          {courses.map((course) => (
+            <option key={course.id} value={course.id}>{course.title}</option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Module
+        <select
+          disabled={!courseId || loadingModules}
+          onChange={(event) => setModuleId(event.target.value)}
+          required
+          value={moduleId}
+        >
+          <option value="">{loadingModules ? 'Loading modules…' : 'Choose a module'}</option>
+          {modules.map((module) => (
+            <option key={String(module.id)} value={String(module.id)}>{displayCell(module.title)}</option>
+          ))}
+          <option value="new">+ Create a new module</option>
+        </select>
+      </label>
+      {moduleId === 'new' && (
+        <label>
+          New module title
+          <input
+            maxLength={160}
+            minLength={2}
+            onChange={(event) => setModuleTitle(event.target.value)}
+            required
+            value={moduleTitle}
+          />
+        </label>
+      )}
+      <label>
+        Lesson title
+        <input
+          maxLength={160}
+          onChange={(event) => setTitle(event.target.value)}
+          required
+          value={title}
+        />
+      </label>
+      <label>
+        Duration (minutes)
+        <input
+          min="0"
+          onChange={(event) => setDuration(event.target.value)}
+          type="number"
+          value={duration}
+        />
+      </label>
+      <label className="dashboard-form-wide">
+        Description
+        <textarea
+          maxLength={3000}
+          onChange={(event) => setDescription(event.target.value)}
+          required
+          rows={2}
+          value={description}
+        />
+      </label>
+      {initialType === 'video' && (
+        <label className="dashboard-form-wide">
+          Video URL (HTTPS preferred)
+          <input
+            onChange={(event) => setVideoUrl(event.target.value)}
+            type="url"
+            value={videoUrl}
+          />
+        </label>
+      )}
+      {initialType !== 'video' && (
+        <label className="dashboard-form-wide">
+          Lesson content
+          <textarea
+            maxLength={50000}
+            onChange={(event) => setContent(event.target.value)}
+            required
+            rows={5}
+            value={content}
+          />
+        </label>
+      )}
+      {initialType !== 'video' && (
+        <label>
+          Study material (optional, up to 50 MB)
+          <input
+            accept=".pdf,.doc,.docx,.ppt,.pptx,.txt,.md,.js,.ts,.tsx,.jsx,.json,.py,.html,.css,.zip,.jpg,.jpeg,.png"
+            onChange={(event) => setMaterial(event.target.files?.[0] ?? null)}
+            type="file"
+          />
+        </label>
+      )}
+      {initialType === 'coding' && (
+        <label>
+          Source code file (optional, up to 50 MB)
+          <input
+            accept=".js,.ts,.tsx,.jsx,.json,.py,.html,.css,.zip,.txt,.md"
+            onChange={(event) => setSourceCode(event.target.files?.[0] ?? null)}
+            type="file"
+          />
+        </label>
+      )}
+      {initialType === 'video' && (
+        <label>
+          Upload video (optional, up to 50 MB)
+          <input
+            accept=".mp4"
+            onChange={(event) => setMaterial(event.target.files?.[0] ?? null)}
+            type="file"
+          />
+        </label>
+      )}
+      <button className="dashboard-primary-button" disabled={saving || courses.length === 0} type="submit">
+        {saving ? 'Publishing…' : 'Publish lesson'}
+      </button>
+    </form>
+  )
+}
+
+function LessonCard({ row, studentId }: { row: Row; studentId: string }) {
+  const [error, setError] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [completed, setCompleted] = useState(row.is_completed === true)
+  const module = isRow(row.module) ? row.module : {}
+  const course = isRow(module.course) ? module.course : {}
+  const videoUrl = typeof row.video_url === 'string' ? row.video_url : ''
+  let safeVideoUrl = ''
+  try {
+    const parsed = new URL(videoUrl)
+    if (['http:', 'https:'].includes(parsed.protocol)) safeVideoUrl = parsed.toString()
+  } catch {
+    safeVideoUrl = ''
+  }
+
+  async function download(path: string) {
+    if (!supabase) return
+    const { data, error: linkError } = await supabase.storage
+      .from('course-materials')
+      .createSignedUrl(path, 60)
+    if (linkError) {
+      setError(linkError.message)
+      return
+    }
+    window.open(data.signedUrl, '_blank', 'noopener,noreferrer')
+  }
+
+  async function markComplete() {
+    if (!supabase) return
+    setSaving(true)
+    setError('')
+    const { error: progressError } = await supabase
+      .from('lesson_progress')
+      .upsert({
+        lesson_id: String(row.id),
+        student_id: studentId,
+        completed_at: new Date().toISOString(),
+        last_viewed_at: new Date().toISOString(),
+      })
+    setSaving(false)
+    if (progressError) {
+      setError(progressError.message)
+      return
+    }
+    setCompleted(true)
+  }
+
+  return (
+    <article className="student-work-card">
+      <div className="student-work-heading">
+        <div>
+          <span className="course-category-label">{displayCell(course.title)} · {displayCell(row.lesson_type)}</span>
+          <h3>{displayCell(row.title)}</h3>
+        </div>
+        {completed && <span className="status-pill status-approved">Completed</span>}
+      </div>
+      <p>{displayCell(row.description)}</p>
+      {typeof row.content === 'string' && row.content && (
+        <pre className="lesson-content">{row.content}</pre>
+      )}
+      <div className="student-work-meta">
+        {typeof row.duration_minutes === 'number' && <span>{row.duration_minutes} minutes</span>}
+        <span>{displayCell(module.title)}</span>
+      </div>
+      <div className="submission-file-links">
+        {safeVideoUrl && (
+          <a className="dashboard-text-link" href={safeVideoUrl} rel="noreferrer" target="_blank">
+            <Video size={15} /> Open video lesson
+          </a>
+        )}
+        {typeof row.material_path === 'string' && (
+          <LessonDownloadButton
+            path={row.material_path}
+            label="Download study material"
+            icon="download"
+            onDownload={download}
+          />
+        )}
+        {typeof row.source_code_path === 'string' && (
+          <LessonDownloadButton
+            path={row.source_code_path}
+            label="Download source code"
+            icon="code"
+            onDownload={download}
+          />
+        )}
+      </div>
+      {error && <div className="notice notice-error" role="alert">{error}</div>}
+      {!completed && (
+        <button className="dashboard-primary-button" disabled={saving} onClick={() => void markComplete()} type="button">
+          {saving ? 'Saving…' : 'Mark lesson complete'}
+        </button>
+      )}
+    </article>
+  )
+}
+
+function LessonDownloadButton({
+  path,
+  label,
+  icon,
+  onDownload,
+}: {
+  path: string
+  label: string
+  icon: 'download' | 'code'
+  onDownload: (path: string) => void
+}) {
+  const Icon = icon === 'code' ? Code2 : ArrowDownToLine
+  return (
+    <button className="dashboard-text-link" onClick={() => onDownload(path)} type="button">
+      <Icon size={15} /> {label}
+    </button>
+  )
+}
+
+const uploadTypes = new Set([
+  'application/pdf',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.ms-powerpoint',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  'application/zip',
+  'text/plain',
+  'text/markdown',
+  'text/javascript',
+  'application/javascript',
+  'application/json',
+  'text/x-python',
+  'text/html',
+  'text/css',
+  'image/jpeg',
+  'image/png',
+  'video/mp4',
+])
+
+function safeUploadName(file: File) {
+  return file.name.replace(/[^\w.-]+/g, '_').slice(-120) || 'upload'
+}
+
+function validateUpload(file: File, maxBytes: number) {
+  if (file.size <= 0 || file.size > maxBytes) {
+    return `Choose a non-empty file no larger than ${Math.floor(maxBytes / (1024 * 1024))} MB.`
+  }
+  if (!uploadTypes.has(file.type)) {
+    return 'This file type is not supported. Choose a document, source file, ZIP, image, or MP4 video.'
+  }
+  return ''
+}
+
+function AssessmentCreator({
+  kind,
+  courses,
+  preselectedCourse,
+  teacherId,
+  onCreated,
+}: {
+  kind: 'assignment' | 'project'
+  courses: CourseChoice[]
+  preselectedCourse: string
+  teacherId: string
+  onCreated: () => void
+}) {
+  const [title, setTitle] = useState('')
+  const [description, setDescription] = useState('')
+  const [courseId, setCourseId] = useState(preselectedCourse === 'all' ? '' : preselectedCourse)
+  const [dueAt, setDueAt] = useState('')
+  const [totalMarks, setTotalMarks] = useState('100')
+  const [instructions, setInstructions] = useState<File | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+
+  async function create(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!supabase || !courseId) {
+      setError('Choose a course assigned to you.')
+      return
+    }
+    const marks = Number(totalMarks)
+    if (!Number.isFinite(marks) || marks <= 0) {
+      setError('Total marks must be greater than zero.')
+      return
+    }
+    const fileError = instructions ? validateUpload(instructions, 50 * 1024 * 1024) : ''
+    if (fileError) {
+      setError(fileError)
+      return
+    }
+
+    setSaving(true)
+    setError('')
+    let instructionPath: string | null = null
+    try {
+      if (instructions) {
+        instructionPath = `${courseId}/instructions/${crypto.randomUUID()}-${safeUploadName(instructions)}`
+        const { error: uploadError } = await supabase.storage
+          .from('course-materials')
+          .upload(instructionPath, instructions, {
+            contentType: instructions.type,
+            upsert: false,
+          })
+        if (uploadError) throw uploadError
+      }
+
+      const payload = {
+        course_id: courseId,
+        title: title.trim(),
+        description: description.trim(),
+        instructions_path: instructionPath,
+        due_at: dueAt ? new Date(dueAt).toISOString() : null,
+        total_marks: marks,
+        status: 'published' as const,
+        created_by: teacherId,
+      }
+      const { error: insertError } = kind === 'assignment'
+        ? await supabase.from('assignments').insert(payload)
+        : await supabase.from('projects').insert(payload)
+      if (insertError) {
+        if (instructionPath) {
+          const { error: cleanupError } = await supabase.storage
+            .from('course-materials')
+            .remove([instructionPath])
+          if (cleanupError) {
+            throw new Error(`${insertError.message} Instructions upload cleanup failed: ${cleanupError.message}`)
+          }
+        }
+        throw insertError
+      }
+      setTitle('')
+      setDescription('')
+      setDueAt('')
+      setTotalMarks('100')
+      setInstructions(null)
+      onCreated()
+    } catch (createError) {
+      setError(createError instanceof Error ? createError.message : 'Could not create this item.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <form className="dashboard-form assessment-creator" onSubmit={(event) => void create(event)}>
+      <div className="dashboard-form-heading">
+        <strong>Create {kind}</strong>
+        <span>Published immediately for approved students enrolled in the course.</span>
+      </div>
+      {error && <div className="notice notice-error" role="alert">{error}</div>}
+      <label>
+        Course
+        <select
+          onChange={(event) => setCourseId(event.target.value)}
+          required
+          value={courseId}
+        >
+          <option value="">Choose an assigned course</option>
+          {courses.map((course) => (
+            <option key={course.id} value={course.id}>{course.title}</option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Title
+        <input
+          maxLength={160}
+          onChange={(event) => setTitle(event.target.value)}
+          required
+          value={title}
+        />
+      </label>
+      <label className="dashboard-form-wide">
+        Description and instructions
+        <textarea
+          maxLength={10000}
+          onChange={(event) => setDescription(event.target.value)}
+          required
+          rows={3}
+          value={description}
+        />
+      </label>
+      <label>
+        Deadline
+        <input
+          onChange={(event) => setDueAt(event.target.value)}
+          type="datetime-local"
+          value={dueAt}
+        />
+      </label>
+      <label>
+        Total marks
+        <input
+          max="100000"
+          min="0.01"
+          onChange={(event) => setTotalMarks(event.target.value)}
+          required
+          step="0.01"
+          type="number"
+          value={totalMarks}
+        />
+      </label>
+      <label className="dashboard-form-wide">
+        Instructions attachment (optional, up to 50 MB)
+        <input
+          accept=".pdf,.doc,.docx,.ppt,.pptx,.txt,.md,.js,.ts,.tsx,.jsx,.json,.py,.html,.css,.zip,.jpg,.jpeg,.png,.mp4"
+          onChange={(event) => setInstructions(event.target.files?.[0] ?? null)}
+          type="file"
+        />
+      </label>
+      <button className="dashboard-primary-button" disabled={saving || courses.length === 0} type="submit">
+        {saving ? 'Publishing…' : `Publish ${kind}`}
+      </button>
+    </form>
+  )
+}
+
+function StudentWorkCard({
+  row,
+  studentId,
+  kind,
+  onSubmitted,
+}: {
+  row: Row
+  studentId: string
+  kind: 'assignment' | 'project'
+  onSubmitted: () => void
+}) {
+  const [file, setFile] = useState<File | null>(null)
+  const [text, setText] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const submission = isRow(row.submission) ? row.submission : null
+  const submissionStatus = typeof submission?.status === 'string' ? submission.status : ''
+  const canSubmit = !submissionStatus || submissionStatus === 'draft' || submissionStatus === 'returned'
+  const id = String(row.id)
+  const courseId = String(row.course_id)
+
+  async function downloadInstructions() {
+    if (!supabase || typeof row.instructions_path !== 'string') return
+    const { data, error: linkError } = await supabase.storage
+      .from('course-materials')
+      .createSignedUrl(row.instructions_path, 60)
+    if (linkError) {
+      setError(linkError.message)
+      return
+    }
+    window.open(data.signedUrl, '_blank', 'noopener,noreferrer')
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!supabase || !file) {
+      setError('Choose a file to submit.')
+      return
+    }
+    const fileError = validateUpload(file, 100 * 1024 * 1024)
+    if (fileError) {
+      setError(fileError)
+      return
+    }
+    setSaving(true)
+    setError('')
+    const path = `${studentId}/${courseId}/${crypto.randomUUID()}-${safeUploadName(file)}`
+    const { error: uploadError } = await supabase.storage
+      .from('submissions')
+      .upload(path, file, { contentType: file.type, upsert: false })
+    if (uploadError) {
+      setSaving(false)
+      setError(uploadError.message)
+      return
+    }
+
+    const previousPaths = Array.isArray(submission?.file_paths)
+      ? submission.file_paths.filter((entry): entry is string => typeof entry === 'string')
+      : []
+    const fields = kind === 'assignment'
+      ? { text_response: text.trim(), file_paths: [path], status: 'submitted' as const }
+      : { description: text.trim(), file_paths: [path], status: 'submitted' as const }
+    const existingId = typeof submission?.id === 'string' ? submission.id : null
+    const saveResult = existingId
+      ? kind === 'assignment'
+        ? await supabase.from('submissions').update(fields).eq('id', existingId)
+        : await supabase.from('project_submissions').update(fields).eq('id', existingId)
+      : kind === 'assignment'
+        ? await supabase.from('submissions').insert({
+            ...fields,
+            assignment_id: id,
+            student_id: studentId,
+          })
+        : await supabase.from('project_submissions').insert({
+            ...fields,
+            project_id: id,
+            student_id: studentId,
+          })
+
+    if (saveResult.error) {
+      const { error: cleanupError } = await supabase.storage.from('submissions').remove([path])
+      setSaving(false)
+      setError(cleanupError
+        ? `${saveResult.error.message} Uploaded-file cleanup failed: ${cleanupError.message}`
+        : saveResult.error.message)
+      return
+    }
+
+    if (previousPaths.length) {
+      const { error: cleanupError } = await supabase.storage.from('submissions').remove(previousPaths)
+      if (cleanupError) {
+        setError(`Submission saved, but the previous upload could not be removed: ${cleanupError.message}`)
+      }
+    }
+    setSaving(false)
+    setFile(null)
+    setText('')
+    onSubmitted()
+  }
+
+  return (
+    <article className="student-work-card">
+      <div className="student-work-heading">
+        <div>
+          <span className="course-category-label">{displayCell(row.course)}</span>
+          <h3>{displayCell(row.title)}</h3>
+        </div>
+        <span className={`status-pill status-${submissionStatus || displayCell(row.status)}`}>
+          {submissionStatus || `Due ${displayCell(row.due_at)}`}
+        </span>
+      </div>
+      <p>{displayCell(row.description)}</p>
+      <div className="student-work-meta">
+        <span>{displayCell(row.total_marks)} marks</span>
+        {typeof row.due_at === 'string' && (
+          <span>Deadline: {displayCell(row.due_at)}</span>
+        )}
+        {submission?.score !== null && submission?.score !== undefined && (
+          <span>Score: {displayCell(submission.score)}</span>
+        )}
+      </div>
+      {typeof row.instructions_path === 'string' && (
+        <button className="dashboard-text-link" onClick={() => void downloadInstructions()} type="button">
+          <ArrowDownToLine size={15} /> Download instructions
+        </button>
+      )}
+      {typeof submission?.feedback === 'string' && submission.feedback && (
+        <div className="audit-note">Teacher feedback: {submission.feedback}</div>
+      )}
+      {error && <div className="notice notice-error" role="alert">{error}</div>}
+      {canSubmit ? (
+        <form className="student-submit-form" onSubmit={(event) => void submit(event)}>
+          <label>
+            {kind === 'assignment' ? 'Response (optional)' : 'Project notes (optional)'}
+            <textarea
+              maxLength={10000}
+              onChange={(event) => setText(event.target.value)}
+              rows={2}
+              value={text}
+            />
+          </label>
+          <label>
+            Upload your work (up to 100 MB)
+            <input
+              accept=".pdf,.doc,.docx,.ppt,.pptx,.txt,.md,.js,.ts,.tsx,.jsx,.json,.py,.html,.css,.zip,.jpg,.jpeg,.png,.mp4"
+              onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+              required
+              type="file"
+            />
+          </label>
+          <button className="dashboard-primary-button" disabled={saving} type="submit">
+            {saving ? 'Submitting…' : submissionStatus === 'returned' ? 'Resubmit work' : 'Submit work'}
+          </button>
+        </form>
+      ) : (
+        <p className="student-submission-locked">
+          This work has been submitted and is awaiting review or has been graded.
+        </p>
+      )}
+    </article>
+  )
+}
+
+function SubmissionReviewCard({
+  row,
+  onGraded,
+}: {
+  row: Row
+  onGraded: () => void
+}) {
+  const { profile } = useAuth()
+  const [score, setScore] = useState(typeof row.score === 'number' ? String(row.score) : '')
+  const [feedback, setFeedback] = useState(typeof row.feedback === 'string' ? row.feedback : '')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const isProject = row.submission_type === 'project'
+  const assessment = isProject
+    ? isRow(row.project) ? row.project : {}
+    : isRow(row.assignment) ? row.assignment : {}
+  const student = isRow(row.student) ? row.student : {}
+
+  async function grade(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!supabase || !profile) return
+    const marks = Number(score)
+    const maxMarks = Number(assessment.total_marks)
+    if (!Number.isFinite(marks) || marks < 0 || marks > maxMarks) {
+      setError(`Enter a mark between 0 and ${maxMarks}.`)
+      return
+    }
+    setSaving(true)
+    setError('')
+    const update = {
+        score: marks,
+        feedback: feedback.trim() || null,
+        graded_by: profile.id,
+        graded_at: new Date().toISOString(),
+        status: 'graded',
+      } as const
+    const { error: updateError } = isProject
+      ? await supabase.from('project_submissions').update(update).eq('id', String(row.id))
+      : await supabase.from('submissions').update(update).eq('id', String(row.id))
+    setSaving(false)
+    if (updateError) {
+      setError(updateError.message)
+      return
+    }
+    onGraded()
+  }
+
+  async function download(path: string) {
+    if (!supabase) return
+    const { data, error: linkError } = await supabase.storage
+      .from('submissions')
+      .createSignedUrl(path, 60)
+    if (linkError) {
+      setError(linkError.message)
+      return
+    }
+    window.open(data.signedUrl, '_blank', 'noopener,noreferrer')
+  }
+
+  const files = Array.isArray(row.file_paths)
+    ? row.file_paths.filter((path): path is string => typeof path === 'string')
+    : []
+  return (
+    <article className="student-work-card">
+      <div className="student-work-heading">
+        <div>
+          <span className="course-category-label">{displayCell(assessment.course)}</span>
+          <h3>{displayCell(assessment.title)} · {isProject ? 'Project' : 'Assignment'}</h3>
+          <span>{displayCell(student.full_name)} · {displayCell(student.email)}</span>
+        </div>
+        <span className={`status-pill status-${displayCell(row.status)}`}>
+          {displayCell(row.status)}
+        </span>
+      </div>
+      <p>{displayCell(isProject ? row.description : row.text_response)}</p>
+      <div className="submission-file-links">
+        {files.map((path) => (
+          <button className="dashboard-text-link" key={path} onClick={() => void download(path)} type="button">
+            <ArrowDownToLine size={15} /> Download submission
+          </button>
+        ))}
+      </div>
+      {error && <div className="notice notice-error" role="alert">{error}</div>}
+      <form className="submission-grade-form" onSubmit={(event) => void grade(event)}>
+        <label>
+          Marks (out of {displayCell(assessment.total_marks)})
+          <input
+            max={Number(assessment.total_marks)}
+            min="0"
+            onChange={(event) => setScore(event.target.value)}
+            required
+            step="0.01"
+            type="number"
+            value={score}
+          />
+        </label>
+        <label>
+          Feedback
+          <textarea
+            maxLength={10000}
+            onChange={(event) => setFeedback(event.target.value)}
+            rows={2}
+            value={feedback}
+          />
+        </label>
+        <button className="dashboard-primary-button" disabled={saving} type="submit">
+          {saving ? 'Saving…' : 'Save grade'}
+        </button>
+      </form>
+    </article>
+  )
+}
+
+function CertificateAdminPanel({
+  courses,
+  rows,
+  adminId,
+  onChanged,
+}: {
+  courses: CourseChoice[]
+  rows: Row[]
+  adminId: string
+  onChanged: () => void
+}) {
+  const [courseId, setCourseId] = useState('')
+  const [students, setStudents] = useState<Row[]>([])
+  const [studentId, setStudentId] = useState('')
+  const [completionDate, setCompletionDate] = useState('')
+  const [instituteName, setInstituteName] = useState('Innovexa Technologies')
+  const [signatureName, setSignatureName] = useState('Authorized Signatory')
+  const [loadingStudents, setLoadingStudents] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+
+  useEffect(() => {
+    let active = true
+    async function loadEligibleStudents() {
+      if (!supabase || !courseId) {
+        setStudents([])
+        setStudentId('')
+        return
+      }
+      setLoadingStudents(true)
+      const { data, error: queryError } = await supabase
+        .from('enrollments')
+        .select('student_id, student:profiles!enrollments_student_id_fkey(id, full_name, email, role, approval_status)')
+        .eq('course_id', courseId)
+        .eq('status', 'approved')
+      if (!active) return
+      setLoadingStudents(false)
+      if (queryError) {
+        setError(queryError.message)
+        return
+      }
+      const eligible = rowsFrom(data).flatMap((enrollment) => {
+        const student = isRow(enrollment.student) ? enrollment.student : null
+        return student?.role === 'student' && student.approval_status === 'approved'
+          ? [student]
+          : []
+      })
+      setStudents(eligible)
+      setStudentId('')
+    }
+    void loadEligibleStudents()
+    return () => {
+      active = false
+    }
+  }, [courseId])
+
+  async function issue(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!supabase || !courseId || !studentId) {
+      setError('Choose a course and an eligible student.')
+      return
+    }
+    setSaving(true)
+    setError('')
+    setNotice('')
+    const { data, error: issueError } = await supabase
+      .from('certificates')
+      .insert({
+        course_id: courseId,
+        student_id: studentId,
+        completion_date: completionDate,
+        institute_name: instituteName.trim(),
+        signature_name: signatureName.trim(),
+        issued_by: adminId,
+      })
+      .select('certificate_id')
+      .single()
+    setSaving(false)
+    if (issueError) {
+      setError(
+        issueError.code === '23505'
+          ? 'This student already has a certificate for that course.'
+          : issueError.message,
+      )
+      return
+    }
+    setNotice(`Certificate ${data.certificate_id} issued.`)
+    onChanged()
+  }
+
+  return (
+    <div className="certificate-admin">
+      <form className="dashboard-form" onSubmit={(event) => void issue(event)}>
+        <div className="dashboard-form-heading">
+          <strong>Issue a course certificate</strong>
+          <span>Only approved students with approved course enrollment are eligible.</span>
+        </div>
+        {error && <div className="notice notice-error" role="alert">{error}</div>}
+        {notice && <div className="notice notice-success" role="status">{notice}</div>}
+        <label>
+          Course
+          <select onChange={(event) => setCourseId(event.target.value)} required value={courseId}>
+            <option value="">Choose a course</option>
+            {courses.map((course) => (
+              <option key={course.id} value={course.id}>{course.title}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Eligible student
+          <select
+            disabled={!courseId || loadingStudents}
+            onChange={(event) => setStudentId(event.target.value)}
+            required
+            value={studentId}
+          >
+            <option value="">
+              {loadingStudents ? 'Loading enrolled students…' : 'Choose a student'}
+            </option>
+            {students.map((student) => (
+              <option key={String(student.id)} value={String(student.id)}>
+                {displayCell(student.full_name)} · {displayCell(student.email)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Completion date
+          <input
+            onChange={(event) => setCompletionDate(event.target.value)}
+            required
+            type="date"
+            value={completionDate}
+          />
+        </label>
+        <label>
+          Institute name
+          <input
+            maxLength={160}
+            onChange={(event) => setInstituteName(event.target.value)}
+            required
+            value={instituteName}
+          />
+        </label>
+        <label>
+          Authorized signature
+          <input
+            maxLength={120}
+            onChange={(event) => setSignatureName(event.target.value)}
+            required
+            value={signatureName}
+          />
+        </label>
+        <button
+          className="dashboard-primary-button"
+          disabled={saving || loadingStudents || students.length === 0}
+          type="submit"
+        >
+          {saving ? 'Issuing…' : 'Issue certificate'}
+        </button>
+      </form>
+      <div className="certificate-admin-list">
+        <h3>Certificate register</h3>
+        {rows.length === 0 ? (
+          <div className="empty-state">
+            <Award size={24} />
+            <strong>No certificates issued</strong>
+            <span>Issued certificates will be listed here.</span>
+          </div>
+        ) : rows.map((row) => (
+          <article className="student-work-card" key={String(row.id)}>
+            <div className="student-work-heading">
+              <div>
+                <span className="course-category-label">{displayCell(row.course)}</span>
+                <h3>{displayCell(row.student)} · {displayCell(row.certificate_id)}</h3>
+              </div>
+              <span className={`status-pill status-${displayCell(row.status)}`}>
+                {displayCell(row.status)}
+              </span>
+            </div>
+            <div className="certificate-row-actions">
+              <CertificateDownloadButton row={row} />
+              <Link
+                className="dashboard-text-link"
+                to={`/verify/${encodeURIComponent(String(row.certificate_id))}`}
+                target="_blank"
+              >
+                <ShieldCheck size={15} /> Public verification
+              </Link>
+            </div>
+            {row.status === 'active' && (
+              <RevokeCertificateForm
+                certificateId={String(row.id)}
+                adminId={adminId}
+                onRevoked={onChanged}
+              />
+            )}
+            {typeof row.revoke_reason === 'string' && row.revoke_reason && (
+              <p className="student-submission-locked">Revocation reason: {row.revoke_reason}</p>
+            )}
+          </article>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function RevokeCertificateForm({
+  certificateId,
+  adminId,
+  onRevoked,
+}: {
+  certificateId: string
+  adminId: string
+  onRevoked: () => void
+}) {
+  const [reason, setReason] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+
+  async function revoke(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!supabase) return
+    setSaving(true)
+    setError('')
+    const { error: updateError } = await supabase
+      .from('certificates')
+      .update({
+        status: 'revoked',
+        revoked_at: new Date().toISOString(),
+        revoked_by: adminId,
+        revoke_reason: reason.trim(),
+      })
+      .eq('id', certificateId)
+      .eq('status', 'active')
+    setSaving(false)
+    if (updateError) {
+      setError(updateError.message)
+      return
+    }
+    onRevoked()
+  }
+
+  return (
+    <form className="certificate-revoke-form" onSubmit={(event) => void revoke(event)}>
+      <label>
+        Reason required to revoke
+        <input
+          maxLength={500}
+          minLength={3}
+          onChange={(event) => setReason(event.target.value)}
+          required
+          value={reason}
+        />
+      </label>
+      <button className="small-action small-action-reject" disabled={saving} type="submit">
+        {saving ? 'Revoking…' : 'Revoke certificate'}
+      </button>
+      {error && <div className="notice notice-error" role="alert">{error}</div>}
+    </form>
+  )
+}
+
+function CertificateCard({ row }: { row: Row }) {
+  return (
+    <article className="student-work-card certificate-card">
+      <span className="metric-icon metric-teal"><Award size={20} /></span>
+      <span className={`status-pill status-${displayCell(row.status)}`}>
+        {displayCell(row.status)}
+      </span>
+      <h3>{displayCell(row.course)}</h3>
+      <p>Certificate ID: {displayCell(row.certificate_id)}</p>
+      <p>Completed: {displayCell(row.completion_date)}</p>
+      {row.status === 'active' && <CertificateDownloadButton row={row} />}
+      <Link
+        className="dashboard-text-link"
+        to={`/verify/${encodeURIComponent(String(row.certificate_id))}`}
+        target="_blank"
+      >
+        <ShieldCheck size={15} /> Verify certificate
+      </Link>
+    </article>
+  )
+}
+
+function CertificateDownloadButton({ row }: { row: Row }) {
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+
+  async function download() {
+    if (row.status !== 'active') {
+      setError('Revoked certificates cannot be downloaded as valid certificates.')
+      return
+    }
+    const course = isRow(row.course) ? row.course : {}
+    const student = isRow(row.student) ? row.student : {}
+    const certificateId = displayCell(row.certificate_id)
+    const completionDate = displayCell(row.completion_date)
+    const instituteName = displayCell(row.institute_name)
+    const signatureName = displayCell(row.signature_name)
+    const studentName = displayCell(student.full_name)
+    const courseName = displayCell(course.title)
+    if ([certificateId, completionDate, instituteName, signatureName, studentName, courseName].includes('—')) {
+      setError('Certificate data is incomplete; contact the institute administrator.')
+      return
+    }
+    setSaving(true)
+    setError('')
+    try {
+      const [{ jsPDF }, QRCode] = await Promise.all([
+        import('jspdf'),
+        import('qrcode'),
+      ])
+      const verificationUrl = `${window.location.origin}/verify/${encodeURIComponent(certificateId)}`
+      const qrCode = await QRCode.toDataURL(verificationUrl, {
+        errorCorrectionLevel: 'M',
+        margin: 1,
+        width: 256,
+        color: { dark: '#102943', light: '#ffffff' },
+      })
+      const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' })
+      pdf.setFillColor(250, 252, 253)
+      pdf.rect(0, 0, 297, 210, 'F')
+      pdf.setDrawColor(16, 137, 151)
+      pdf.setLineWidth(1.4)
+      pdf.rect(10, 10, 277, 190)
+      pdf.setDrawColor(202, 221, 226)
+      pdf.setLineWidth(0.35)
+      pdf.rect(14, 14, 269, 182)
+      pdf.setTextColor(16, 41, 67)
+      pdf.setFont('helvetica', 'bold')
+      pdf.setFontSize(13)
+      pdf.text(instituteName, 148.5, 39, { align: 'center' })
+      pdf.setFontSize(27)
+      pdf.text('CERTIFICATE OF COMPLETION', 148.5, 61, { align: 'center' })
+      pdf.setFont('helvetica', 'normal')
+      pdf.setFontSize(13)
+      pdf.text('This certificate is proudly presented to', 148.5, 82, { align: 'center' })
+      pdf.setFont('helvetica', 'bold')
+      pdf.setFontSize(23)
+      pdf.text(pdf.splitTextToSize(studentName, 190), 148.5, 98, { align: 'center' })
+      pdf.setFont('helvetica', 'normal')
+      pdf.setFontSize(13)
+      pdf.text('for successfully completing the course', 148.5, 116, { align: 'center' })
+      pdf.setFont('helvetica', 'bold')
+      pdf.setFontSize(18)
+      pdf.text(pdf.splitTextToSize(courseName, 195), 148.5, 130, { align: 'center' })
+      pdf.setFont('helvetica', 'normal')
+      pdf.setFontSize(11)
+      pdf.text(`Completion date: ${completionDate}`, 148.5, 145, { align: 'center' })
+      pdf.setFont('helvetica', 'italic')
+      pdf.setFontSize(13)
+      pdf.text(signatureName, 55, 166, { align: 'center' })
+      pdf.setDrawColor(92, 117, 132)
+      pdf.line(28, 169, 82, 169)
+      pdf.setFont('helvetica', 'normal')
+      pdf.setFontSize(9)
+      pdf.text('Authorized signature', 55, 175, { align: 'center' })
+      pdf.setFontSize(9)
+      pdf.text(`Certificate ID: ${certificateId}`, 148.5, 185, { align: 'center' })
+      pdf.addImage(qrCode, 'PNG', 235, 148, 34, 34)
+      pdf.save(`${certificateId}.pdf`)
+    } catch (downloadError) {
+      setError(downloadError instanceof Error ? downloadError.message : 'Could not generate the PDF certificate.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className="certificate-download">
+      <button
+        className="dashboard-primary-button"
+        disabled={saving || row.status !== 'active'}
+        onClick={() => void download()}
+        type="button"
+      >
+        <ArrowDownToLine size={15} /> {saving ? 'Preparing PDF…' : 'Download PDF'}
+      </button>
+      {error && <div className="notice notice-error" role="alert">{error}</div>}
+    </div>
+  )
+}
+
+function ProfileEditor({
+  profile,
+  onUpdated,
+}: {
+  profile: UserProfile
+  onUpdated: () => void
+}) {
+  const [fullName, setFullName] = useState(profile.full_name)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!supabase) return
+    setSaving(true)
+    setError('')
+    setNotice('')
+    const { error: updateError } = await supabase
+      .from('profiles')
+      .update({ full_name: fullName.trim() })
+      .eq('id', profile.id)
+    setSaving(false)
+    if (updateError) {
+      setError(updateError.message)
+      return
+    }
+    setNotice('Profile updated.')
+    onUpdated()
+  }
+
+  return (
+    <form className="profile-editor" onSubmit={save}>
+      {error && <div className="notice notice-error" role="alert">{error}</div>}
+      {notice && <div className="notice notice-success" role="status">{notice}</div>}
+      <label>
+        Full name
+        <input
+          maxLength={120}
+          minLength={2}
+          onChange={(event) => setFullName(event.target.value)}
+          required
+          value={fullName}
+        />
+      </label>
+      <label>
+        Email address
+        <input disabled type="email" value={profile.email} />
+      </label>
+      <label>
+        Portal
+        <input disabled value={profile.role} />
+      </label>
+      <button className="dashboard-primary-button" disabled={saving} type="submit">
+        {saving ? 'Saving…' : 'Save profile'}
+      </button>
+    </form>
+  )
+}
+
+export default PortalDashboard

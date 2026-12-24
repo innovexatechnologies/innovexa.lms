@@ -12,7 +12,8 @@ import {
   UserRound,
 } from 'lucide-react'
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom'
-import { signIn, signUp, type PortalRole } from '../lib/auth-api'
+import { useAuth } from '../auth/useAuth'
+import { supabase, type PortalRole } from '../lib/supabase'
 import logoUrl from '../../../assets/logo.jpg'
 
 type RoleDetails = {
@@ -87,6 +88,7 @@ function AuthPage() {
   const { role: roleParam } = useParams()
   const { pathname } = useLocation()
   const navigate = useNavigate()
+  const { session, profile, loading, refreshProfile, signOut } = useAuth()
   const isSignup = pathname.startsWith('/signup/')
   const [fullName, setFullName] = useState('')
   const [email, setEmail] = useState('')
@@ -97,7 +99,6 @@ function AuthPage() {
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
-  const [loginComplete, setLoginComplete] = useState(false)
 
   if (!isPortalRole(roleParam) || (isSignup && !roleDetails[roleParam].signUp)) {
     return <Navigate to="/" replace />
@@ -105,6 +106,13 @@ function AuthPage() {
 
   const role = roleParam
   const details = roleDetails[role]
+
+  if (!loading && session && profile) {
+    if (profile.approval_status !== 'approved') {
+      return <Navigate to="/approval" replace />
+    }
+    return <Navigate to={`/dashboard/${profile.role}`} replace />
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -119,23 +127,72 @@ function AuthPage() {
     setIsSubmitting(true)
 
     try {
+      if (!supabase) {
+        throw new Error(
+          'Supabase is not configured. Set the frontend environment variables and restart Vite.',
+        )
+      }
+
       if (isSignup) {
         if (role === 'admin') {
           setError('Admin accounts are created securely by the institute.')
           return
         }
 
-        const response = await signUp({
-          fullName: fullName.trim(),
+        const { data, error: signupError } = await supabase.auth.signUp({
           email: email.trim(),
           password,
-          role,
+          options: {
+            data: {
+              full_name: fullName.trim(),
+              requested_role: role,
+            },
+          },
         })
-        setSuccess(response.message)
+        if (signupError) throw signupError
+
+        if (data.session) {
+          const createdProfile = await refreshProfile(data.session)
+          if (!createdProfile) {
+            throw new Error(
+              'Your account was created, but its profile is not ready yet. Sign in again shortly.',
+            )
+          }
+          navigate('/approval', { replace: true })
+          return
+        }
+
+        setSuccess(
+          'Your account request was submitted. Check your email to confirm your address, then sign in to see your approval status.',
+        )
       } else {
-        const response = await signIn({ email: email.trim(), password, role })
-        setSuccess(response.message)
-        setLoginComplete(true)
+        const { data, error: signinError } = await supabase.auth.signInWithPassword({
+          email: email.trim(),
+          password,
+        })
+        if (signinError) throw signinError
+
+        const signedInProfile = await refreshProfile(data.session)
+        if (!signedInProfile) {
+          await signOut()
+          throw new Error(
+            'Sign-in succeeded, but your account profile could not be loaded. Please contact the institute.',
+          )
+        }
+        if (signedInProfile.role !== role) {
+          await signOut()
+          throw new Error(`This account does not belong to the ${details.name} portal.`)
+        }
+
+        if (signedInProfile.approval_status === 'approved') {
+          navigate(`/dashboard/${signedInProfile.role}`, { replace: true })
+          return
+        }
+
+        if (!data.session) {
+          throw new Error('Your session could not be created. Please try again.')
+        }
+        navigate('/approval', { replace: true })
       }
     } catch (requestError) {
       setError(
@@ -155,7 +212,6 @@ function AuthPage() {
     setConfirmPassword('')
     setError('')
     setSuccess('')
-    setLoginComplete(false)
   }
 
   return (
@@ -212,27 +268,7 @@ function AuthPage() {
           </button>
 
           <div className="auth-card">
-            {loginComplete ? (
-              <div className="success-state" role="status" aria-live="polite">
-                <span className="success-icon">
-                  <CheckCircle2 size={26} />
-                </span>
-                <h2>You&apos;re signed in</h2>
-                <p>
-                  Authentication succeeded. The {details.name.toLowerCase()} dashboard
-                  will be added in the next development step.
-                </p>
-                <button
-                  className="submit-button"
-                  type="button"
-                  onClick={() => navigate('/')}
-                >
-                  Back to portal selection
-                  <ArrowRight size={16} />
-                </button>
-              </div>
-            ) : (
-              <>
+            <>
                 <div className="auth-title-row">
                   <span
                     className={`portal-icon ${role === 'admin' ? 'portal-icon-admin' : role === 'teacher' ? 'portal-icon-teacher' : ''}`}
@@ -309,9 +345,9 @@ function AuthPage() {
                         autoComplete={isSignup ? 'new-password' : 'current-password'}
                         className="form-input password-input"
                         id="password"
-                        minLength={8}
+                        minLength={12}
                         onChange={(event) => setPassword(event.target.value)}
-                        placeholder={isSignup ? 'At least 8 characters' : 'Enter your password'}
+                        placeholder={isSignup ? 'At least 12 characters' : 'Enter your password'}
                         required
                         type={showPassword ? 'text' : 'password'}
                         value={password}
@@ -338,7 +374,7 @@ function AuthPage() {
                           autoComplete="new-password"
                           className="form-input password-input"
                           id="confirmPassword"
-                          minLength={8}
+                          minLength={12}
                           onChange={(event) => setConfirmPassword(event.target.value)}
                           placeholder="Enter your password again"
                           required
@@ -373,6 +409,9 @@ function AuthPage() {
                         <ShieldCheck size={14} />
                         Secure {details.name.toLowerCase()} access
                       </span>
+                      <Link className="form-link" to="/forgot-password">
+                        Forgot password?
+                      </Link>
                     </div>
                   )}
 
@@ -389,7 +428,11 @@ function AuthPage() {
                     </div>
                   )}
 
-                  <button className="submit-button" disabled={isSubmitting} type="submit">
+                  <button
+                    className="submit-button"
+                    disabled={isSubmitting || loading}
+                    type="submit"
+                  >
                     {isSubmitting
                       ? 'Please wait...'
                       : isSignup
@@ -419,8 +462,7 @@ function AuthPage() {
                 <p className="auth-legal">
                   By continuing, you agree to use the INNOVEXA.LMS platform responsibly.
                 </p>
-              </>
-            )}
+            </>
           </div>
         </div>
       </section>

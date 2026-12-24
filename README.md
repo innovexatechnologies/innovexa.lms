@@ -1,35 +1,70 @@
 # INNOVEXA.LMS
 
-The initial project is organized into three main areas:
+Responsive role-based LMS for App Development training. The active application uses:
 
-- `frontend/` — React, TypeScript, Tailwind CSS, React Router, and Lucide icons.
-- `backend/` — Express API and TypeScript authentication logic.
-- `database/` — PostgreSQL SQL for Supabase.
+- `frontend/` — React, TypeScript, Tailwind CSS, React Router, Lucide, and Supabase JS.
+- `database/schema.sql` — Supabase PostgreSQL tables, triggers, RPCs, Storage buckets, and Row Level Security policies.
+- `supabase/functions/` — privileged Supabase Edge Functions.
+- `backend/` — notes for the Supabase-managed backend; there is no Express application server.
 
-## Supabase setup
+## Supabase setup — required before testing
 
 1. Create a Supabase project.
-2. Run `database/001_auth_schema.sql` in the Supabase SQL Editor.
-3. Copy `backend/.env.example` to `backend/.env`.
-4. Set `SUPABASE_URL`, the **server-only** `SUPABASE_SERVICE_ROLE_KEY`, and a random `SESSION_SECRET` of at least 32 characters.
-5. Never put the service-role key in `frontend/.env` or any `VITE_*` variable.
+2. Open the Supabase **SQL Editor** and run the complete [`database/schema.sql`](./database/schema.sql) file.
+3. In **Authentication → URL Configuration**, set the local Site URL to `http://localhost:5173` and allow the redirect URL `http://localhost:5173/reset-password` (add your deployed URLs when hosting).
+4. Copy `frontend/.env.example` to `frontend/.env.local` and set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. These are public client values. **Never** use a service-role or `sb_secret_` key in a `VITE_*` variable.
+5. In `frontend/`, run `npm install`, then `npm run dev`. Open the Vite URL shown in the terminal.
 
-The Express API is the only application component that accesses the database. The `users` table has Row Level Security enabled and does not grant access to browser roles.
+Vite reads `frontend/.env.local` at startup. Restart the dev server after changing it. Do not use VS Code Live Server for this React/Vite application.
 
-## Create the first Admin
+## First Admin account
 
-Set `ADMIN_FULL_NAME`, `ADMIN_EMAIL`, and a strong `ADMIN_PASSWORD` in `backend/.env`, then run `npm run admin:create` from `backend/`. This one-time server-side script hashes the password and creates an active Admin; there is no public Admin registration route. Remove the three `ADMIN_*` values from the environment after creation.
+There is no public Admin sign-up. In Supabase **Authentication → Users**, create the initial Admin user with a strong password and confirmed email. The database signup trigger initially creates an unprivileged pending Student profile. Then, in the SQL Editor, promote only that known Auth user:
 
-## Run locally
+```sql
+update public.profiles p
+set role = 'admin',
+    approval_status = 'approved',
+    approved_by = p.id,
+    approved_at = now()
+where p.id = (
+  select u.id
+  from auth.users u
+  where lower(u.email) = lower('your-admin-email@example.com')
+);
+```
 
-Use two terminals:
+Verify exactly one row was updated. Store the Admin password securely; it cannot be recovered from the database. The earlier Express-based `public.users` account is not a Supabase Auth account and will not sign in to the current app.
 
-1. In `backend/`, run `npm install`, then `npm run dev`.
-2. In `frontend/`, run `npm install`, copy `.env.example` to `.env` if the default API URL needs changing, then run `npm run dev`.
+## Account approval
 
-Student and Teacher sign-ups create accounts in the `pending` state. They can sign in after an administrator approves them. Approval management and role dashboards are subsequent development steps; the current milestone provides the portal selector and authentication screens.
+Public signup accepts only Student or Teacher as a requested role. The database trigger creates those profiles as `pending`; profile approval is separate from course enrollment approval. The Admin Students and Teachers pages approve or reject requests. Pending users see their own status page; rejected accounts remain blocked from portal data. An Admin can create an already-approved Student or Teacher with the `admin-create-user` Edge Function.
 
-## Checks
+Deploy the function with the Supabase CLI from the repository root:
 
-- Frontend: `npm run lint` and `npm run build` from `frontend/`.
-- Backend: `npm run build` from `backend/`.
+```powershell
+supabase functions deploy admin-create-user
+```
+
+The hosted Supabase Edge Function supplies `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `SUPABASE_SERVICE_ROLE_KEY`; configure `FRONTEND_ORIGIN` for the deployed application as needed. The service-role key remains server-side. Do not add it to frontend env files or source control.
+
+## Existing legacy data
+
+The earlier setup created a private custom `public.users` table and a non-Supabase-Auth Admin record. The current app uses `auth.users` plus `public.profiles`; no password or account is migrated automatically. The old table is not queried by the current app. After confirming it contains no needed records, an administrator can remove the old `public.users` table from the Supabase SQL Editor. Do not run the old setup or Admin scripts.
+
+## Current implementation coverage
+
+Implemented: Supabase Auth signup/login/password recovery/logout, role and approval route guards, pending/rejected account pages, RLS-backed Admin approval queues and enrollment decisions, data-driven course categories/course creation, teacher assignment, course publishing, learner enrollment requests, scoped live dashboard data, profile editing, teacher lesson/module publishing with protected material uploads, student lesson progress, assignment/project create-submit-download-grade workflows, teacher quiz authoring, timed student quiz attempts with protected answer keys and automatic MCQ/True-False marks, transactional manual short-answer grading, Admin certificate issue/revoke, student certificate views, local PDF generation with QR verification links, public certificate verification, announcements, and calendar event authoring.
+
+Still required before describing the LMS as complete: gradebook aggregation, coding-exercise execution, notification/read-state UX, and full institute-settings management. Some administrative editing and course-catalog workflows also remain. The SQL schema includes tables/policies for unfinished areas, but schema coverage does not mean those end-user workflows are complete. No live Supabase SQL/RLS or Edge Function workflow has been validated in this workspace.
+
+## Validation
+
+From `frontend/`:
+
+```powershell
+npm run lint
+npm run build
+```
+
+Database policies require validation in your Supabase project after running the schema; do not treat a frontend build as a database/security test.
