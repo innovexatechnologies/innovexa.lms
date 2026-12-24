@@ -41,7 +41,8 @@ import {
 import logoUrl from '../../../assets/logo.jpg'
 import logoDataUrl from '../../../assets/logo.jpg?inline'
 import { StudentQuizPanel, TeacherQuizPanel } from './QuizWorkflows'
-import { AnnouncementComposer } from './AnnouncementEventWorkflows'
+import { AnnouncementModule } from './AnnouncementModule'
+import { loadUnreadAnnouncementCount } from '../services/announcementService'
 import {
   AssessmentModule,
   type AssessmentSection,
@@ -473,6 +474,7 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
   const [userDeleteTarget, setUserDeleteTarget] = useState<Row | null>(null)
   const [userDeleteError, setUserDeleteError] = useState('')
   const [deletingUser, setDeletingUser] = useState(false)
+  const [announcementUnreadCount, setAnnouncementUnreadCount] = useState(0)
 
   const role = profile.role
   const items = navigation[role]
@@ -481,6 +483,29 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
   const activeItem =
     items.find((item) => item.id === section) ??
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard }
+
+  const refreshAnnouncementUnreadCount = useCallback(async () => {
+    if (!profile.id) return
+    try {
+      setAnnouncementUnreadCount(await loadUnreadAnnouncementCount(profile.id))
+    } catch {
+      setAnnouncementUnreadCount(0)
+    }
+  }, [profile.id])
+
+  useEffect(() => {
+    let active = true
+    void loadUnreadAnnouncementCount(profile.id)
+      .then((count) => {
+        if (active) setAnnouncementUnreadCount(count)
+      })
+      .catch(() => {
+        if (active) setAnnouncementUnreadCount(0)
+      })
+    return () => {
+      active = false
+    }
+  }, [profile.id])
 
   const filteredCourses = useMemo(
     () =>
@@ -906,10 +931,8 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
           .order('issued_at', { ascending: false })
       }
     } else if (section === 'announcements') {
-      result = await supabase
-        .from('announcements')
-        .select('id, title, body, course_id, published_at, course:courses(title)')
-        .order('published_at', { ascending: false })
+      setRows([])
+      return
     } else if (section === 'notifications') {
       result = await supabase
         .from('notifications')
@@ -1358,6 +1381,9 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
             >
               <Icon size={17} />
               <span>{label}</span>
+              {id === 'announcements' && announcementUnreadCount > 0 && (
+                <span className="sidebar-unread-badge">{announcementUnreadCount}</span>
+              )}
             </NavLink>
           ))}
         </nav>
@@ -1386,6 +1412,17 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
             <button className="topbar-icon-button" onClick={() => void refresh()} title="Refresh data" type="button">
               <Activity size={17} />
             </button>
+            <Link
+              aria-label={`${announcementUnreadCount} unread announcements`}
+              className="topbar-icon-button topbar-bell"
+              to={`${dashboardBase}/announcements`}
+              title="Announcements"
+            >
+              <Bell size={17} />
+              {announcementUnreadCount > 0 && (
+                <span className="topbar-unread-badge">{announcementUnreadCount}</span>
+              )}
+            </Link>
             <button
               aria-label="Sign out"
               className="topbar-avatar"
@@ -1826,6 +1863,16 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
             </section>
           )}
 
+          {section === 'announcements' && (
+            <section className="data-panel announcement-module-panel">
+              <AnnouncementModule
+                onUnreadChange={refreshAnnouncementUnreadCount}
+                profile={profile}
+                role={role}
+              />
+            </section>
+          )}
+
           {isAssessmentSection(section) && (
             <section className="data-panel assessment-module-panel">
               <AssessmentModule
@@ -1838,6 +1885,7 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
 
           {section !== 'dashboard' &&
             !isAssessmentSection(section) &&
+            !(section === 'announcements') &&
             !((section === 'students' || section === 'teachers') && role === 'admin') &&
             !(section === 'courses' && role === 'admin') &&
             !(section === 'my-courses' && role === 'student') &&
@@ -1923,14 +1971,6 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
                     courses={courses}
                     preselectedCourse={selectedCourse}
                     teacherId={profile.id}
-                  />
-                )}
-                {section === 'announcements' && role !== 'student' && (
-                  <AnnouncementComposer
-                    role={role}
-                    userId={profile.id}
-                    courses={courses}
-                    onChanged={() => void refresh(false)}
                   />
                 )}
                 {section === 'quizzes-exams' && role === 'student' && (
