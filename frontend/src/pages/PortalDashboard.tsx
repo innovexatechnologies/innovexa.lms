@@ -9,7 +9,6 @@ import {
   Bell,
   BookOpen,
   BookOpenCheck,
-  CalendarDays,
   Check,
   ChevronDown,
   ClipboardCheck,
@@ -38,8 +37,9 @@ import {
   type UserProfile,
 } from '../lib/supabase'
 import logoUrl from '../../../assets/logo.jpg'
+import logoDataUrl from '../../../assets/logo.jpg?inline'
 import { StudentQuizPanel, TeacherQuizPanel } from './QuizWorkflows'
-import { AnnouncementComposer, CalendarEventComposer } from './AnnouncementEventWorkflows'
+import { AnnouncementComposer } from './AnnouncementEventWorkflows'
 
 interface NavItem {
   id: string
@@ -67,7 +67,6 @@ const navigation: Record<PortalRole, NavItem[]> = {
     { id: 'results-gradebook', label: 'Results & Gradebook', icon: Activity },
     { id: 'certificates', label: 'Certificates', icon: Award },
     { id: 'announcements', label: 'Announcements', icon: Bell },
-    { id: 'calendar', label: 'Calendar', icon: CalendarDays },
     { id: 'settings', label: 'Settings', icon: Settings },
   ],
   teacher: [
@@ -100,7 +99,6 @@ const navigation: Record<PortalRole, NavItem[]> = {
     { id: 'course-progress', label: 'Course Progress', icon: Activity },
     { id: 'certificates', label: 'Certificates', icon: Award },
     { id: 'announcements', label: 'Announcements', icon: Bell },
-    { id: 'calendar', label: 'Calendar', icon: CalendarDays },
     { id: 'my-profile', label: 'My Profile', icon: Settings },
   ],
 }
@@ -147,6 +145,26 @@ function displayCell(value: unknown): string {
   return '—'
 }
 
+function localDateInputValue(date = new Date()) {
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+
+function formatDateValue(value: unknown) {
+  if (typeof value !== 'string') return displayCell(value)
+  const parsed = /^\d{4}-\d{2}-\d{2}$/.test(value)
+    ? new Date(`${value}T12:00:00`)
+    : new Date(value)
+  if (Number.isNaN(parsed.getTime())) return value
+  return new Intl.DateTimeFormat(undefined, {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+  }).format(parsed)
+}
+
 function filterCourseRows(
   data: Row[],
   categoryId: string,
@@ -166,6 +184,200 @@ function filterCourseRows(
 
 function roleHome(role: PortalRole) {
   return `/dashboard/${role}`
+}
+
+function sectionDescription(role: PortalRole, section: string) {
+  if (section === 'students') return 'Review student applications and manage learner access.'
+  if (section === 'teachers') return 'Review teacher applications and manage teaching access.'
+  if (section === 'courses' || section === 'my-courses') {
+    return role === 'teacher'
+      ? 'Explore the courses assigned to you and manage their learning content.'
+      : role === 'student'
+        ? 'Continue learning in your enrolled courses or discover available programs.'
+        : 'Build your training catalog, assign instructors, and publish courses.'
+  }
+  if (section === 'enrollments') return 'Review requests for access to published courses.'
+  if (section === 'lessons-modules') return 'Review the structured lessons and modules across your courses.'
+  if (section === 'video-lectures') return role === 'teacher'
+    ? 'Publish and organize video lessons for your assigned courses.'
+    : 'Watch course video lessons and continue at your own pace.'
+  if (section === 'coding-lessons' || section === 'coding-classroom') {
+    return role === 'teacher'
+      ? 'Create practical programming lessons for your assigned courses.'
+      : 'Practice programming with lessons from your enrolled courses.'
+  }
+  if (section === 'study-materials' || section === 'programming-notes') {
+    return role === 'teacher'
+      ? 'Share course notes and downloadable learning materials.'
+      : 'Find and download notes and resources for your courses.'
+  }
+  if (section === 'assignments') return role === 'teacher'
+    ? 'Create course assignments and review learner progress.'
+    : role === 'admin'
+      ? 'Review assignment activity across the institute.'
+      : 'See your coursework, deadlines, submissions, and feedback.'
+  if (section === 'projects' || section === 'my-projects' || section === 'submit-projects') {
+    return role === 'teacher'
+      ? 'Create practical projects and evaluate submitted work.'
+      : role === 'admin'
+        ? 'Review project activity across the institute.'
+        : 'Build practical projects and submit your work for review.'
+  }
+  if (section === 'coding-exercises') return role === 'teacher'
+    ? 'Publish coding exercises for learners in your courses.'
+    : 'Practice coding with exercises assigned to your courses.'
+  if (section === 'student-submissions') return 'Review submitted work and provide clear, timely feedback.'
+  if (section.startsWith('quizzes') || section === 'quizzes-exams') {
+    return role === 'teacher'
+      ? 'Create assessments and review learner results.'
+      : role === 'admin'
+        ? 'Review assessment activity across the institute.'
+        : 'Attempt available assessments and review your results.'
+  }
+  if (section.includes('results') || section === 'my-results') {
+    return role === 'student'
+      ? 'Review your marks, grades, and instructor feedback by course.'
+      : 'Review course results and learner performance records.'
+  }
+  if (section === 'certificates') return role === 'admin'
+    ? 'Issue verified completion certificates and manage the certificate register.'
+    : 'View, download, and verify your earned course certificates.'
+  if (section === 'announcements') return role === 'student'
+    ? 'Stay up to date with institute and course announcements.'
+    : 'Share important updates with the right learning community.'
+  if (section === 'settings') return 'Review institute configuration and platform preferences.'
+  if (section === 'profile' || section === 'my-profile') return 'Keep your account details accurate and up to date.'
+  if (section === 'course-progress') return 'Track your learning activity and completed lessons by course.'
+  return 'Work with live records available to your account.'
+}
+
+function sectionEmptyState(role: PortalRole, section: string, selectedStatus = 'all') {
+  if (section === 'students' || section === 'teachers') {
+    const account = section === 'students' ? 'student' : 'teacher'
+    const statusLabel = selectedStatus === 'all' ? '' : `${selectedStatus} `
+    return {
+      title: `No ${statusLabel}${account} accounts`,
+      description: selectedStatus === 'pending'
+        ? `New ${account} registration requests will appear here for review.`
+        : `Accounts matching this filter will appear here.`,
+    }
+  }
+  const copy: Record<string, { title: string; description: string }> = {
+    'my-courses': {
+      title: role === 'teacher' ? 'No courses assigned yet' : 'No enrolled courses yet',
+      description: role === 'teacher'
+        ? 'Courses assigned by an administrator will appear here.'
+        : 'Approved course enrollments will appear here.',
+    },
+    courses: {
+      title: 'Your course catalog is ready to grow',
+      description: 'Create a course, choose its category, and assign an instructor to get started.',
+    },
+    enrollments: {
+      title: 'No enrollment requests yet',
+      description: 'Student requests to join published courses will appear here.',
+    },
+    'lessons-modules': {
+      title: 'No learning modules yet',
+      description: 'Course modules and lessons will appear here as instructors publish them.',
+    },
+    'video-lectures': {
+      title: role === 'teacher' ? 'No video lessons yet' : 'No video lessons available',
+      description: role === 'teacher'
+        ? 'Publish a video lesson above to make it available to your learners.'
+        : 'Video lessons for your enrolled courses will appear here.',
+    },
+    'coding-lessons': {
+      title: role === 'teacher' ? 'No coding lessons yet' : 'No coding lessons available',
+      description: role === 'teacher'
+        ? 'Publish a coding lesson above to build your classroom.'
+        : 'Coding lessons for your enrolled courses will appear here.',
+    },
+    'coding-classroom': {
+      title: 'Your coding classroom is ready',
+      description: 'Lessons published for your enrolled courses will appear here.',
+    },
+    'programming-notes': {
+      title: 'No programming notes yet',
+      description: 'Notes and learning resources from your courses will appear here.',
+    },
+    'study-materials': {
+      title: role === 'teacher' ? 'No study materials yet' : 'No study materials available',
+      description: role === 'teacher'
+        ? 'Share course notes and resources with your learners.'
+        : 'Course notes and resources will appear here when published.',
+    },
+    'coding-exercises': {
+      title: role === 'teacher' ? 'No coding exercises yet' : 'No coding exercises available',
+      description: role === 'teacher'
+        ? 'Publish an exercise for an assigned course to get started.'
+        : 'Exercises for your enrolled courses will appear here.',
+    },
+    assignments: {
+      title: role === 'teacher' ? 'Ready to create your first assignment?' : 'No assignments to show',
+      description: role === 'teacher'
+        ? 'Use the assignment form above to add work to an assigned course.'
+        : 'Assignments for your courses will appear here when they are published.',
+    },
+    projects: {
+      title: role === 'teacher' ? 'Ready to create your first project?' : 'No projects to show',
+      description: role === 'teacher'
+        ? 'Use the project form above to give learners practical work.'
+        : 'Course projects will appear here when they are published.',
+    },
+    'quizzes-exams': {
+      title: role === 'teacher' ? 'No assessments created yet' : 'No assessments available',
+      description: role === 'teacher'
+        ? 'Create a quiz for one of your assigned courses to begin.'
+        : 'Published assessments for your enrolled courses will appear here.',
+    },
+    'quizzes-tests': {
+      title: 'No quizzes created yet',
+      description: 'Create an assessment for an assigned course to begin.',
+    },
+    'results-gradebook': {
+      title: 'No results to review',
+      description: 'Course marks and feedback will appear here as work is evaluated.',
+    },
+    'my-results': {
+      title: 'Your results will appear here',
+      description: 'Marks and instructor feedback are shown after your work is evaluated.',
+    },
+    'course-progress': {
+      title: 'Your course progress will appear here',
+      description: 'Progress is based on lessons completed in your enrolled courses.',
+    },
+    'student-submissions': {
+      title: 'No submissions to review',
+      description: 'Learner assignment and project submissions will appear here.',
+    },
+    certificates: {
+      title: role === 'admin' ? 'No certificates issued yet' : 'No certificates yet',
+      description: role === 'admin'
+        ? 'Issue a certificate after confirming a learner has completed the course.'
+        : 'Certificates issued by the institute will appear here.',
+    },
+    announcements: {
+      title: 'No announcements yet',
+      description: 'Published updates for your institute or courses will appear here.',
+    },
+    settings: {
+      title: 'No institute settings configured',
+      description: 'Institute settings will appear here when they are configured.',
+    },
+    profile: {
+      title: 'Profile details unavailable',
+      description: 'Refresh this page to load your account information.',
+    },
+    'my-profile': {
+      title: 'Profile details unavailable',
+      description: 'Refresh this page to load your account information.',
+    },
+  }
+  return copy[section] ?? {
+    title: 'Nothing here yet',
+    description: 'New records will appear here when they are available to your account.',
+  }
 }
 
 function PortalDashboard() {
@@ -617,12 +829,12 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
     } else if (section === 'certificates') {
       result = await supabase
         .from('certificates')
-        .select('id, certificate_id, student_id, course_id, completion_date, institute_name, signature_name, status, issued_at, revoked_at, revoke_reason, course:courses(title), student:profiles!certificates_student_id_fkey(full_name)')
+        .select('id, certificate_id, student_id, course_id, completion_date, institute_name, signature_name, status, issued_at, completion_confirmed_at, revoked_at, revoke_reason, course:courses(title), student:profiles!certificates_student_id_fkey(full_name)')
         .order('issued_at', { ascending: false })
       if (role === 'student') {
         result = await supabase
           .from('certificates')
-          .select('id, certificate_id, course_id, completion_date, institute_name, signature_name, status, course:courses(title)')
+          .select('id, certificate_id, course_id, completion_date, institute_name, signature_name, status, issued_at, course:courses(title)')
           .eq('student_id', profile.id)
           .order('issued_at', { ascending: false })
       }
@@ -631,11 +843,6 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
         .from('announcements')
         .select('id, title, body, course_id, published_at, course:courses(title)')
         .order('published_at', { ascending: false })
-    } else if (section === 'calendar') {
-      result = await supabase
-        .from('calendar_events')
-        .select('id, title, description, course_id, starts_at, ends_at, course:courses(title)')
-        .order('starts_at')
     } else if (section === 'notifications') {
       result = await supabase
         .from('notifications')
@@ -999,7 +1206,6 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
       return ['certificate_id', 'student', 'course', 'completion_date', 'status']
     }
     if (section === 'announcements') return ['title', 'course', 'published_at', 'body']
-    if (section === 'calendar') return ['title', 'course', 'starts_at', 'ends_at', 'description']
     if (section === 'notifications') return ['title', 'created_at', 'read_at', 'body']
     if (section === 'settings') return ['key', 'value', 'updated_at']
     if (section === 'profile' || section === 'my-profile') {
@@ -1016,6 +1222,7 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
     }
     return rows
   }, [rows, section, selectedStatus])
+  const pendingRows = filteredRows.filter((row) => row.approval_status === 'pending')
   const logoutButton = (
     <button
       className="sidebar-logout"
@@ -1026,6 +1233,10 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
       <span>Sign out</span>
     </button>
   )
+
+  if (section !== 'dashboard' && !items.some((item) => item.id === section)) {
+    return <Navigate to={dashboardBase} replace />
+  }
 
   return (
     <div className="dashboard-shell">
@@ -1133,7 +1344,7 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
                     : role === 'teacher'
                       ? 'Your assigned learning spaces and work to review.'
                       : 'Pick up where you left off in your learning journey.'
-                  : 'Your data is scoped to the access granted for your account.'}
+                  : sectionDescription(role, section)}
               </p>
             </div>
             <button className="dashboard-refresh" disabled={loading} onClick={() => void refresh()} type="button">
@@ -1209,51 +1420,88 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
                   </div>
                 </div>
               </div>
-              {renderTable(filteredRows, tableColumns, loading)}
-              {filteredRows.some((row) => row.approval_status === 'pending') && (
-                <div className="approval-row-list">
-                  {filteredRows
-                    .filter((row) => row.approval_status === 'pending')
-                    .map((row) => (
-                      <article className="approval-request-card" key={String(row.id)}>
-                        <div className="approval-request-copy">
-                          <strong>{displayCell(row.full_name)}</strong>
-                          <span>{displayCell(row.email)}</span>
-                          <small>Pending approval</small>
-                        </div>
-                        <div className="approval-request-actions">
-                          <button
-                            className="small-action small-action-approve"
-                            disabled={saving}
-                            onClick={() => void handleApproval(String(row.id), 'approved')}
-                            type="button"
-                          >
-                            <Check size={15} /> Approve
-                          </button>
-                          <input
-                            aria-label={`Rejection reason for ${displayCell(row.full_name)}`}
-                            className="rejection-reason-input"
-                            onChange={(event) =>
-                              setRejectionDrafts((previous) => ({
-                                ...previous,
-                                [String(row.id)]: event.target.value,
-                              }))
-                            }
-                            placeholder="Reason required to decline"
-                            value={rejectionDrafts[String(row.id)] || ''}
-                          />
-                          <button
-                            className="small-action small-action-reject"
-                            disabled={saving}
-                            onClick={() => void handleApproval(String(row.id), 'rejected')}
-                            type="button"
-                          >
-                            <X size={15} /> Decline
-                          </button>
-                        </div>
-                      </article>
-                    ))}
+              {selectedStatus === 'pending' ? (
+                <div className="approval-queue">
+                  <div className="approval-queue-heading">
+                    <div>
+                      <h3>Pending approval requests</h3>
+                      <p>
+                        Review each {section === 'students' ? 'student' : 'teacher'} request and decide who can access
+                        the portal.
+                      </p>
+                    </div>
+                    <span
+                      className={`approval-queue-count${pendingRows.length ? '' : ' approval-queue-count-clear'}`}
+                    >
+                      {pendingRows.length} {pendingRows.length === 1 ? 'request' : 'requests'} awaiting review
+                    </span>
+                  </div>
+                  {loading ? (
+                    <div className="table-loading">Loading pending requests…</div>
+                  ) : pendingRows.length ? (
+                    <div className="approval-row-list">
+                      {pendingRows.map((row) => (
+                        <article className="approval-request-card" key={String(row.id)}>
+                          <div className="approval-request-copy">
+                            <div className="approval-request-identity">
+                              <strong>{displayCell(row.full_name)}</strong>
+                              <span className="approval-request-status">Pending review</span>
+                            </div>
+                            <span className="approval-request-email">{displayCell(row.email)}</span>
+                            <span className="approval-request-submitted">
+                              Request submitted {formatDateValue(row.created_at)}
+                            </span>
+                          </div>
+                          <div className="approval-request-actions">
+                            <button
+                              className="small-action small-action-approve"
+                              disabled={saving}
+                              onClick={() => void handleApproval(String(row.id), 'approved')}
+                              type="button"
+                            >
+                              <Check size={15} /> Approve
+                            </button>
+                            <input
+                              aria-label={`Rejection reason for ${displayCell(row.full_name)}`}
+                              className="rejection-reason-input"
+                              onChange={(event) =>
+                                setRejectionDrafts((previous) => ({
+                                  ...previous,
+                                  [String(row.id)]: event.target.value,
+                                }))
+                              }
+                              placeholder="Reason required to decline"
+                              value={rejectionDrafts[String(row.id)] || ''}
+                            />
+                            <button
+                              className="small-action small-action-reject"
+                              disabled={saving}
+                              onClick={() => void handleApproval(String(row.id), 'rejected')}
+                              type="button"
+                            >
+                              <X size={15} /> Decline
+                            </button>
+                          </div>
+                        </article>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="approval-queue-empty">
+                      <strong>All caught up</strong>
+                      <span>
+                        There are no pending {section === 'students' ? 'student' : 'teacher'} requests to review.
+                      </span>
+                    </div>
+                  )}
                 </div>
+              ) : (
+                renderTable(
+                  filteredRows,
+                  tableColumns,
+                  loading,
+                  sectionEmptyState(role, section, selectedStatus),
+                  activeItem.icon,
+                )
               )}
             </section>
           )}
@@ -1332,7 +1580,7 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
                 </button>
               </form>
               </div>
-              {renderTable(rows, tableColumns, loading)}
+              {renderTable(rows, tableColumns, loading, sectionEmptyState(role, section), activeItem.icon)}
               {!loading && rows.some((row) => row.status === 'draft') && (
                 <div className="approval-row-list">
                   {rows.filter((row) => row.status === 'draft').map((row) => (
@@ -1403,7 +1651,7 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
                   <p>Approve course access requests separately from account approval.</p>
                 </div>
               </div>
-              {renderTable(rows, tableColumns, loading)}
+              {renderTable(rows, tableColumns, loading, sectionEmptyState(role, section), activeItem.icon)}
               <div className="approval-row-list">
                 {rows.filter((row) => row.status === 'pending').map((row) => (
                   <article className="approval-request-card" key={String(row.id)}>
@@ -1445,13 +1693,7 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
                 <div className="panel-heading">
                   <div>
                     <h2>{activeItem.label}</h2>
-                    <p>
-                      {section.startsWith('results') || section === 'my-results' ||
-                       section === 'certificates' || section.startsWith('quizzes') ||
-                       section === 'assignments' || section === 'projects'
-                        ? 'Course-scoped records. Access is enforced by Supabase Row Level Security.'
-                        : 'Records shown here are loaded from Supabase and filtered by your role.'}
-                    </p>
+                    <p>{sectionDescription(role, section)}</p>
                   </div>
                 </div>
                 {filterable && (
@@ -1519,14 +1761,6 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
                 )}
                 {section === 'announcements' && role !== 'student' && (
                   <AnnouncementComposer
-                    role={role}
-                    userId={profile.id}
-                    courses={courses}
-                    onChanged={() => void refresh(false)}
-                  />
-                )}
-                {section === 'calendar' && role !== 'student' && (
-                  <CalendarEventComposer
                     role={role}
                     userId={profile.id}
                     courses={courses}
@@ -1635,6 +1869,7 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
                 ) : section === 'certificates' && role === 'admin' ? (
                   <CertificateAdminPanel
                     courses={filteredCourses}
+                    preselectedCourse={selectedCourse}
                     rows={rows}
                     adminId={profile.id}
                     onChanged={() => void refresh()}
@@ -1652,13 +1887,23 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
                         <span>Certificates issued by the institute will appear here.</span>
                       </div>
                     ) : rows.map((row) => (
-                      <CertificateCard key={String(row.id)} row={row} />
+                      <CertificateCard
+                        key={String(row.id)}
+                        row={row}
+                        studentName={profile.full_name}
+                      />
                     ))}
                   </div>
                 ) : section === 'profile' || section === 'my-profile' ? (
                   <ProfileEditor profile={profile} onUpdated={() => void refresh()} />
                 ) : (
-                  renderTable(rows, tableColumns, loading)
+                  renderTable(
+                    rows,
+                    tableColumns,
+                    loading,
+                    sectionEmptyState(role, section),
+                    activeItem.icon,
+                  )
                 )}
               </section>
             )}
@@ -1917,7 +2162,16 @@ function DashboardModal({
   )
 }
 
-function renderTable(data: Row[], columns: string[], loading: boolean) {
+function renderTable(
+  data: Row[],
+  columns: string[],
+  loading: boolean,
+  emptyState = {
+    title: 'Nothing here yet',
+    description: 'New records will appear here when they are available to your account.',
+  },
+  EmptyIcon: LucideIcon = AlignLeft,
+) {
   if (loading) {
     return (
       <div className="table-loading" role="status">
@@ -1929,9 +2183,9 @@ function renderTable(data: Row[], columns: string[], loading: boolean) {
   if (data.length === 0) {
     return (
       <div className="empty-state">
-        <AlignLeft size={24} />
-        <strong>No records to show</strong>
-        <span>When data is available for this section, it will appear here.</span>
+        <EmptyIcon size={25} />
+        <strong>{emptyState.title}</strong>
+        <span>{emptyState.description}</span>
       </div>
     )
   }
@@ -2879,11 +3133,13 @@ function SubmissionReviewCard({
 
 function CertificateAdminPanel({
   courses,
+  preselectedCourse,
   rows,
   adminId,
   onChanged,
 }: {
   courses: CourseChoice[]
+  preselectedCourse: string
   rows: Row[]
   adminId: string
   onChanged: () => void
@@ -2891,27 +3147,39 @@ function CertificateAdminPanel({
   const [courseId, setCourseId] = useState('')
   const [students, setStudents] = useState<Row[]>([])
   const [studentId, setStudentId] = useState('')
-  const [completionDate, setCompletionDate] = useState('')
+  const [completionDate, setCompletionDate] = useState(() => localDateInputValue())
+  const [completionConfirmed, setCompletionConfirmed] = useState(false)
   const [instituteName, setInstituteName] = useState('Innovexa Technologies')
   const [signatureName, setSignatureName] = useState('Authorized Signatory')
   const [loadingStudents, setLoadingStudents] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const selectedCourseId = preselectedCourse !== 'all'
+    ? preselectedCourse
+    : courses.some((course) => course.id === courseId)
+      ? courseId
+      : ''
 
   useEffect(() => {
     let active = true
     async function loadEligibleStudents() {
-      if (!supabase || !courseId) {
+      if (!supabase || !selectedCourseId) {
         setStudents([])
         setStudentId('')
+        setCompletionConfirmed(false)
+        setError('')
         return
       }
+      setStudents([])
+      setStudentId('')
+      setCompletionConfirmed(false)
+      setError('')
       setLoadingStudents(true)
       const { data, error: queryError } = await supabase
         .from('enrollments')
         .select('student_id, student:profiles!enrollments_student_id_fkey(id, full_name, email, role, approval_status)')
-        .eq('course_id', courseId)
+        .eq('course_id', selectedCourseId)
         .eq('status', 'approved')
       if (!active) return
       setLoadingStudents(false)
@@ -2932,12 +3200,28 @@ function CertificateAdminPanel({
     return () => {
       active = false
     }
-  }, [courseId])
+  }, [selectedCourseId])
 
   async function issue(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!supabase || !courseId || !studentId) {
+    if (!supabase || !selectedCourseId || !studentId) {
       setError('Choose a course and an eligible student.')
+      return
+    }
+    if (!completionConfirmed) {
+      setError('Confirm that the learner has completed the course before issuing a certificate.')
+      return
+    }
+    if (completionDate > localDateInputValue()) {
+      setError('The completion date cannot be in the future.')
+      return
+    }
+    if (!instituteName.trim() || !signatureName.trim()) {
+      setError('Enter the institute name and authorized signatory.')
+      return
+    }
+    if (!students.some((student) => student.id === studentId)) {
+      setError('The selected learner is no longer eligible for this course.')
       return
     }
     setSaving(true)
@@ -2946,11 +3230,12 @@ function CertificateAdminPanel({
     const { data, error: issueError } = await supabase
       .from('certificates')
       .insert({
-        course_id: courseId,
+        course_id: selectedCourseId,
         student_id: studentId,
         completion_date: completionDate,
         institute_name: instituteName.trim(),
         signature_name: signatureName.trim(),
+        completion_confirmed_by: adminId,
         issued_by: adminId,
       })
       .select('certificate_id')
@@ -2965,99 +3250,157 @@ function CertificateAdminPanel({
       return
     }
     setNotice(`Certificate ${data.certificate_id} issued.`)
+    setStudentId('')
+    setCompletionConfirmed(false)
     onChanged()
   }
 
   return (
     <div className="certificate-admin">
-      <form className="dashboard-form" onSubmit={(event) => void issue(event)}>
-        <div className="dashboard-form-heading">
-          <strong>Issue a course certificate</strong>
-          <span>Only approved students with approved course enrollment are eligible.</span>
-        </div>
-        {error && <div className="notice notice-error" role="alert">{error}</div>}
-        {notice && <div className="notice notice-success" role="status">{notice}</div>}
-        <label>
-          Course
-          <select onChange={(event) => setCourseId(event.target.value)} required value={courseId}>
-            <option value="">Choose a course</option>
-            {courses.map((course) => (
-              <option key={course.id} value={course.id}>{course.title}</option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Eligible student
-          <select
-            disabled={!courseId || loadingStudents}
-            onChange={(event) => setStudentId(event.target.value)}
-            required
-            value={studentId}
-          >
-            <option value="">
-              {loadingStudents ? 'Loading enrolled students…' : 'Choose a student'}
-            </option>
-            {students.map((student) => (
-              <option key={String(student.id)} value={String(student.id)}>
-                {displayCell(student.full_name)} · {displayCell(student.email)}
+      <div className="certificate-issue-layout">
+        <form className="dashboard-form certificate-issue-form" onSubmit={(event) => void issue(event)}>
+          <div className="dashboard-form-heading">
+            <strong>Issue a completion certificate</strong>
+            <span>Select an approved learner with an approved course enrollment, then confirm completion.</span>
+          </div>
+          {error && <div className="notice notice-error certificate-form-notice" role="alert">{error}</div>}
+          {notice && <div className="notice notice-success certificate-form-notice" role="status">{notice}</div>}
+          <label>
+            Course
+            <select
+              onChange={(event) => {
+                setCourseId(event.target.value)
+                setError('')
+              }}
+              required
+              value={selectedCourseId}
+            >
+              <option value="">Choose a course</option>
+              {courses.map((course) => (
+                <option key={course.id} value={course.id}>{course.title}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Eligible learner
+            <select
+              disabled={!selectedCourseId || loadingStudents}
+              onChange={(event) => {
+                setStudentId(event.target.value)
+                setError('')
+              }}
+              required
+              value={studentId}
+            >
+              <option value="">
+                {loadingStudents ? 'Loading eligible learners…' : 'Choose a learner'}
               </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Completion date
-          <input
-            onChange={(event) => setCompletionDate(event.target.value)}
-            required
-            type="date"
-            value={completionDate}
-          />
-        </label>
-        <label>
-          Institute name
-          <input
-            maxLength={160}
-            onChange={(event) => setInstituteName(event.target.value)}
-            required
-            value={instituteName}
-          />
-        </label>
-        <label>
-          Authorized signature
-          <input
-            maxLength={120}
-            onChange={(event) => setSignatureName(event.target.value)}
-            required
-            value={signatureName}
-          />
-        </label>
-        <button
-          className="dashboard-primary-button"
-          disabled={saving || loadingStudents || students.length === 0}
-          type="submit"
-        >
-          {saving ? 'Issuing…' : 'Issue certificate'}
-        </button>
-      </form>
+              {students.map((student) => (
+                <option key={String(student.id)} value={String(student.id)}>
+                  {displayCell(student.full_name)} · {displayCell(student.email)}
+                </option>
+              ))}
+            </select>
+            {selectedCourseId && !loadingStudents && students.length === 0 && (
+              <small className="certificate-field-hint">
+                No approved learners with approved enrollment were found for this course.
+              </small>
+            )}
+          </label>
+          <label>
+            Completion date
+            <input
+              max={localDateInputValue()}
+              onChange={(event) => {
+                setCompletionDate(event.target.value)
+                setError('')
+              }}
+              required
+              type="date"
+              value={completionDate}
+            />
+          </label>
+          <label>
+            Institute name
+            <input
+              maxLength={160}
+              onChange={(event) => setInstituteName(event.target.value)}
+              required
+              value={instituteName}
+            />
+          </label>
+          <label className="certificate-signature-field">
+            Authorized signatory
+            <input
+              maxLength={120}
+              onChange={(event) => setSignatureName(event.target.value)}
+              required
+              value={signatureName}
+            />
+          </label>
+          <label className="certificate-confirmation">
+            <input
+              checked={completionConfirmed}
+              onChange={(event) => {
+                setCompletionConfirmed(event.target.checked)
+                setError('')
+              }}
+              type="checkbox"
+            />
+            <span>I confirm this learner has completed the course requirements.</span>
+          </label>
+          <button
+            className="dashboard-primary-button certificate-issue-button"
+            disabled={saving || loadingStudents || students.length === 0 || !completionConfirmed}
+            type="submit"
+          >
+            <Award size={16} />
+            {saving ? 'Issuing certificate…' : 'Issue certificate'}
+          </button>
+        </form>
+        <aside className="certificate-issue-aside">
+          <span className="metric-icon metric-teal"><ShieldCheck size={20} /></span>
+          <h3>Verified, traceable awards</h3>
+          <p>Each certificate receives a unique ID and a QR code linked to its public verification record.</p>
+          <ul>
+            <li>Only approved, enrolled learners can be selected.</li>
+            <li>One certificate is issued per learner and course.</li>
+            <li>Revoked certificates fail public verification.</li>
+          </ul>
+        </aside>
+      </div>
       <div className="certificate-admin-list">
-        <h3>Certificate register</h3>
+        <div className="certificate-register-heading">
+          <div>
+            <h3>Certificate register</h3>
+            <p>Review issued certificates, verification links, and current status.</p>
+          </div>
+          <span>{rows.length} {rows.length === 1 ? 'record' : 'records'}</span>
+        </div>
         {rows.length === 0 ? (
           <div className="empty-state">
             <Award size={24} />
             <strong>No certificates issued</strong>
-            <span>Issued certificates will be listed here.</span>
+            <span>After a certificate is issued, it will appear here with its verification status.</span>
           </div>
         ) : rows.map((row) => (
-          <article className="student-work-card" key={String(row.id)}>
-            <div className="student-work-heading">
+          <article className="certificate-record-card" key={String(row.id)}>
+            <div className="certificate-record-heading">
+              <span className="metric-icon metric-teal"><Award size={19} /></span>
               <div>
                 <span className="course-category-label">{displayCell(row.course)}</span>
-                <h3>{displayCell(row.student)} · {displayCell(row.certificate_id)}</h3>
+                <h4>{displayCell(row.student)}</h4>
+                <span className="certificate-record-id">{displayCell(row.certificate_id)}</span>
               </div>
               <span className={`status-pill status-${displayCell(row.status)}`}>
                 {displayCell(row.status)}
               </span>
             </div>
+            <dl className="certificate-record-details">
+              <div><dt>Completed</dt><dd>{formatDateValue(row.completion_date)}</dd></div>
+              <div><dt>Issued</dt><dd>{formatDateValue(row.issued_at)}</dd></div>
+              <div><dt>Completion confirmed</dt><dd>{formatDateValue(row.completion_confirmed_at)}</dd></div>
+            </dl>
             <div className="certificate-row-actions">
               <CertificateDownloadButton row={row} />
               <Link
@@ -3097,13 +3440,13 @@ function RevokeCertificateForm({
   const [reason, setReason] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const [confirming, setConfirming] = useState(false)
 
-  async function revoke(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
+  async function revoke() {
     if (!supabase) return
     setSaving(true)
     setError('')
-    const { error: updateError } = await supabase
+    const { data, error: updateError } = await supabase
       .from('certificates')
       .update({
         status: 'revoked',
@@ -3113,49 +3456,97 @@ function RevokeCertificateForm({
       })
       .eq('id', certificateId)
       .eq('status', 'active')
+      .select('id')
+      .maybeSingle()
     setSaving(false)
     if (updateError) {
       setError(updateError.message)
+      return
+    }
+    if (!data) {
+      setError('This certificate is no longer active. Refresh the register and try again.')
       return
     }
     onRevoked()
   }
 
   return (
-    <form className="certificate-revoke-form" onSubmit={(event) => void revoke(event)}>
+    <form
+      className="certificate-revoke-form"
+      onSubmit={(event) => {
+        event.preventDefault()
+        setError('')
+        setConfirming(true)
+      }}
+    >
       <label>
-        Reason required to revoke
+        Revocation reason
         <input
           maxLength={500}
           minLength={3}
-          onChange={(event) => setReason(event.target.value)}
+          onChange={(event) => {
+            setReason(event.target.value)
+            setConfirming(false)
+          }}
           required
           value={reason}
         />
       </label>
-      <button className="small-action small-action-reject" disabled={saving} type="submit">
-        {saving ? 'Revoking…' : 'Revoke certificate'}
-      </button>
+      {!confirming ? (
+        <button className="small-action small-action-reject" disabled={saving} type="submit">
+          Review revocation
+        </button>
+      ) : (
+        <div className="certificate-revoke-confirmation">
+          <p>Revocation is permanent. This certificate cannot be reissued for this learner and course.</p>
+          <button
+            className="small-action"
+            disabled={saving}
+            onClick={() => setConfirming(false)}
+            type="button"
+          >
+            Cancel
+          </button>
+          <button
+            className="small-action small-action-reject"
+            disabled={saving}
+            onClick={() => void revoke()}
+            type="button"
+          >
+            {saving ? 'Revoking…' : 'Confirm revocation'}
+          </button>
+        </div>
+      )}
       {error && <div className="notice notice-error" role="alert">{error}</div>}
     </form>
   )
 }
 
-function CertificateCard({ row }: { row: Row }) {
+function CertificateCard({ row, studentName }: { row: Row; studentName: string }) {
   return (
-    <article className="student-work-card certificate-card">
-      <span className="metric-icon metric-teal"><Award size={20} /></span>
-      <span className={`status-pill status-${displayCell(row.status)}`}>
-        {displayCell(row.status)}
-      </span>
+    <article className="certificate-student-card">
+      <div className="certificate-student-card-top">
+        <span className="metric-icon metric-teal"><Award size={20} /></span>
+        <span className={`status-pill status-${displayCell(row.status)}`}>{displayCell(row.status)}</span>
+      </div>
+      <span className="certificate-card-label">Course completion</span>
       <h3>{displayCell(row.course)}</h3>
-      <p>Certificate ID: {displayCell(row.certificate_id)}</p>
-      <p>Completed: {displayCell(row.completion_date)}</p>
-      {row.status === 'active' && <CertificateDownloadButton row={row} />}
+      <p className="certificate-recipient">Awarded to {studentName}</p>
+      <dl className="certificate-record-details">
+        <div><dt>Certificate ID</dt><dd>{displayCell(row.certificate_id)}</dd></div>
+        <div><dt>Completed</dt><dd>{formatDateValue(row.completion_date)}</dd></div>
+        <div><dt>Issued</dt><dd>{formatDateValue(row.issued_at)}</dd></div>
+      </dl>
+      {row.status === 'active' ? (
+        <CertificateDownloadButton row={row} studentName={studentName} />
+      ) : (
+        <p className="certificate-revoked-note">This certificate has been revoked and is not valid.</p>
+      )}
       <Link
-        className="dashboard-text-link"
+        className="dashboard-secondary-button certificate-verify-link"
         to={`/verify/${encodeURIComponent(String(row.certificate_id))}`}
         target="_blank"
+        rel="noreferrer"
       >
         <ShieldCheck size={15} /> Verify certificate
       </Link>
@@ -3163,7 +3554,13 @@ function CertificateCard({ row }: { row: Row }) {
   )
 }
 
-function CertificateDownloadButton({ row }: { row: Row }) {
+function CertificateDownloadButton({
+  row,
+  studentName: studentNameOverride,
+}: {
+  row: Row
+  studentName?: string
+}) {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
@@ -3178,7 +3575,7 @@ function CertificateDownloadButton({ row }: { row: Row }) {
     const completionDate = displayCell(row.completion_date)
     const instituteName = displayCell(row.institute_name)
     const signatureName = displayCell(row.signature_name)
-    const studentName = displayCell(student.full_name)
+    const studentName = studentNameOverride ?? displayCell(student.full_name)
     const courseName = displayCell(course.title)
     if ([certificateId, completionDate, instituteName, signatureName, studentName, courseName].includes('—')) {
       setError('Certificate data is incomplete; contact the institute administrator.')
@@ -3199,46 +3596,113 @@ function CertificateDownloadButton({ row }: { row: Row }) {
         color: { dark: '#102943', light: '#ffffff' },
       })
       const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' })
-      pdf.setFillColor(250, 252, 253)
+      pdf.setProperties({
+        title: `Certificate of Completion - ${studentName}`,
+        subject: `${courseName} certificate`,
+        author: instituteName,
+        creator: 'INNOVEXA.LMS',
+      })
+      pdf.setFillColor(246, 250, 251)
       pdf.rect(0, 0, 297, 210, 'F')
-      pdf.setDrawColor(16, 137, 151)
-      pdf.setLineWidth(1.4)
-      pdf.rect(10, 10, 277, 190)
-      pdf.setDrawColor(202, 221, 226)
-      pdf.setLineWidth(0.35)
-      pdf.rect(14, 14, 269, 182)
-      pdf.setTextColor(16, 41, 67)
+      pdf.setDrawColor(10, 35, 58)
+      pdf.setLineWidth(1.2)
+      pdf.rect(9, 9, 279, 192)
+      pdf.setDrawColor(19, 145, 139)
+      pdf.setLineWidth(0.55)
+      pdf.rect(13, 13, 271, 184)
+      pdf.addImage(logoDataUrl, 'JPEG', 22, 21, 24, 24)
+      pdf.setTextColor(10, 35, 58)
       pdf.setFont('helvetica', 'bold')
-      pdf.setFontSize(13)
-      pdf.text(instituteName, 148.5, 39, { align: 'center' })
-      pdf.setFontSize(27)
-      pdf.text('CERTIFICATE OF COMPLETION', 148.5, 61, { align: 'center' })
+      pdf.setFontSize(15)
+      pdf.text(instituteName, 148.5, 31, { align: 'center' })
       pdf.setFont('helvetica', 'normal')
-      pdf.setFontSize(13)
-      pdf.text('This certificate is proudly presented to', 148.5, 82, { align: 'center' })
+      pdf.setTextColor(78, 104, 123)
+      pdf.setFontSize(8)
+      pdf.text('LEARN  ·  GROW  ·  INNOVATE', 148.5, 39, { align: 'center' })
+      pdf.setTextColor(10, 35, 58)
       pdf.setFont('helvetica', 'bold')
-      pdf.setFontSize(23)
-      pdf.text(pdf.splitTextToSize(studentName, 190), 148.5, 98, { align: 'center' })
+      pdf.setFontSize(24)
+      pdf.text('CERTIFICATE OF COMPLETION', 148.5, 66, { align: 'center' })
+      pdf.setDrawColor(19, 145, 139)
+      pdf.setLineWidth(1)
+      pdf.line(118, 72, 179, 72)
       pdf.setFont('helvetica', 'normal')
-      pdf.setFontSize(13)
-      pdf.text('for successfully completing the course', 148.5, 116, { align: 'center' })
+      pdf.setTextColor(78, 104, 123)
+      pdf.setFontSize(12)
+      pdf.text('This certificate is proudly presented to', 148.5, 86, { align: 'center' })
+
       pdf.setFont('helvetica', 'bold')
-      pdf.setFontSize(18)
-      pdf.text(pdf.splitTextToSize(courseName, 195), 148.5, 130, { align: 'center' })
+      let studentFontSize = 25
+      let studentLines = pdf.splitTextToSize(studentName, 225)
+      while (studentLines.length > 2 && studentFontSize > 16) {
+        studentFontSize -= 1
+        pdf.setFontSize(studentFontSize)
+        studentLines = pdf.splitTextToSize(studentName, 225)
+      }
+      pdf.setFont('helvetica', 'bold')
+      pdf.setTextColor(10, 35, 58)
+      pdf.setFontSize(studentFontSize)
+      const studentY = 103
+      pdf.text(studentLines, 148.5, studentY, {
+        align: 'center',
+        lineHeightFactor: 1.08,
+      })
+      const afterStudentY = studentY + studentLines.length * studentFontSize * 0.45
+      const courseLeadY = afterStudentY + 7
+      pdf.setFont('helvetica', 'italic')
+      pdf.setTextColor(78, 104, 123)
       pdf.setFont('helvetica', 'normal')
       pdf.setFontSize(11)
-      pdf.text(`Completion date: ${completionDate}`, 148.5, 145, { align: 'center' })
-      pdf.setFont('helvetica', 'italic')
-      pdf.setFontSize(13)
-      pdf.text(signatureName, 55, 166, { align: 'center' })
-      pdf.setDrawColor(92, 117, 132)
-      pdf.line(28, 169, 82, 169)
+      pdf.text('for successfully completing the course', 148.5, courseLeadY, {
+        align: 'center',
+      })
+
+      pdf.setFont('helvetica', 'bold')
+      let courseFontSize = 18
+      let courseLines = pdf.splitTextToSize(courseName, 220)
+      while (courseLines.length > 2 && courseFontSize > 13) {
+        courseFontSize -= 1
+        pdf.setFontSize(courseFontSize)
+        courseLines = pdf.splitTextToSize(courseName, 220)
+      }
+      pdf.setFont('helvetica', 'bold')
+      pdf.setTextColor(19, 120, 116)
+      pdf.setFontSize(courseFontSize)
+      const courseY = courseLeadY + 12
+      pdf.text(courseLines, 148.5, courseY, {
+        align: 'center',
+        lineHeightFactor: 1.08,
+      })
+      const completionY = courseY + courseLines.length * courseFontSize * 0.45 + 4
       pdf.setFont('helvetica', 'normal')
-      pdf.setFontSize(9)
-      pdf.text('Authorized signature', 55, 175, { align: 'center' })
-      pdf.setFontSize(9)
-      pdf.text(`Certificate ID: ${certificateId}`, 148.5, 185, { align: 'center' })
-      pdf.addImage(qrCode, 'PNG', 235, 148, 34, 34)
+      pdf.setTextColor(78, 104, 123)
+      pdf.setFontSize(10)
+      pdf.text(`Completed on ${formatDateValue(completionDate)}`, 148.5, completionY, {
+        align: 'center',
+      })
+
+      pdf.setDrawColor(126, 151, 164)
+      pdf.setLineWidth(0.35)
+      pdf.line(30, 177, 83, 177)
+      pdf.setFont('helvetica', 'bold')
+      pdf.setTextColor(10, 35, 58)
+      pdf.setFontSize(11)
+      pdf.text(signatureName, 56.5, 172, {
+        align: 'center',
+        maxWidth: 53,
+      })
+      pdf.setFont('helvetica', 'normal')
+      pdf.setTextColor(78, 104, 123)
+      pdf.setFontSize(8)
+      pdf.text('AUTHORIZED SIGNATORY', 56.5, 183, { align: 'center' })
+
+      pdf.addImage(qrCode, 'PNG', 241, 153, 27, 27)
+      pdf.setFontSize(7)
+      pdf.text('SCAN TO VERIFY', 254.5, 184, { align: 'center' })
+      pdf.setFontSize(8)
+      pdf.text(`CERTIFICATE ID  ${certificateId}`, 148.5, 190, {
+        align: 'center',
+      })
       pdf.save(`${certificateId}.pdf`)
     } catch (downloadError) {
       setError(downloadError instanceof Error ? downloadError.message : 'Could not generate the PDF certificate.')

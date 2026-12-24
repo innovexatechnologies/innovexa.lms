@@ -444,11 +444,95 @@ create table if not exists public.certificates (
   status public.certificate_status not null default 'active',
   issued_by uuid not null references public.profiles(id) on delete restrict,
   issued_at timestamptz not null default now(),
+  completion_confirmed_by uuid not null references public.profiles(id) on delete restrict,
+  completion_confirmed_at timestamptz not null default now(),
   revoked_at timestamptz,
   revoked_by uuid references public.profiles(id) on delete set null,
   revoke_reason text,
   unique (student_id, course_id)
 );
+
+alter table public.certificates
+  add column if not exists completion_confirmed_by uuid references public.profiles(id) on delete restrict;
+alter table public.certificates
+  add column if not exists completion_confirmed_at timestamptz;
+update public.certificates
+set completion_confirmed_by = issued_by,
+    completion_confirmed_at = issued_at
+where completion_confirmed_by is null or completion_confirmed_at is null;
+alter table public.certificates
+  alter column completion_confirmed_by set not null,
+  alter column completion_confirmed_at set default now(),
+  alter column completion_confirmed_at set not null;
+
+create or replace function public.validate_certificate_issue()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if new.completion_date > current_date then
+    raise exception 'Certificate completion dates cannot be in the future.'
+      using errcode = '23514';
+  end if;
+
+  if nullif(trim(new.institute_name), '') is null
+     or nullif(trim(new.signature_name), '') is null then
+    raise exception 'Institute name and authorized signatory are required.'
+      using errcode = '23514';
+  end if;
+
+  if auth.role() = 'authenticated'
+     and new.completion_confirmed_by is distinct from (select auth.uid()) then
+    raise exception 'The issuing administrator must confirm completion.'
+      using errcode = '42501';
+  end if;
+
+  if new.issued_by is distinct from new.completion_confirmed_by then
+    raise exception 'The issuer and completion confirmer must be the same administrator.'
+      using errcode = '23514';
+  end if;
+
+  if not exists (
+    select 1 from public.profiles p
+    where p.id = new.completion_confirmed_by
+      and p.role = 'admin'::public.user_role
+      and p.approval_status = 'approved'::public.approval_status
+  ) then
+    raise exception 'An approved administrator must confirm course completion.'
+      using errcode = '42501';
+  end if;
+
+  if not exists (
+    select 1 from public.profiles p
+    where p.id = new.student_id
+      and p.role = 'student'::public.user_role
+      and p.approval_status = 'approved'::public.approval_status
+  ) then
+    raise exception 'Certificates can only be issued to approved students.'
+      using errcode = '23514';
+  end if;
+
+  if not exists (
+    select 1 from public.enrollments e
+    where e.student_id = new.student_id
+      and e.course_id = new.course_id
+      and e.status = 'approved'::public.enrollment_status
+  ) then
+    raise exception 'The student must have an approved enrollment in the course.'
+      using errcode = '23514';
+  end if;
+
+  new.completion_confirmed_at := now();
+  return new;
+end;
+$$;
+
+drop trigger if exists validate_certificate_issue on public.certificates;
+create trigger validate_certificate_issue
+before insert on public.certificates
+for each row execute function public.validate_certificate_issue();
 
 create table if not exists public.announcements (
   id uuid primary key default gen_random_uuid(),
@@ -1803,6 +1887,7 @@ revoke execute on function public.guard_profile_privileges() from public, anon, 
 revoke execute on function public.guard_student_submission_grades() from public, anon, authenticated;
 revoke execute on function public.guard_quiz_attempt_grades() from public, anon, authenticated;
 revoke execute on function public.guard_quiz_answer_grades() from public, anon, authenticated;
+revoke execute on function public.validate_certificate_issue() from public, anon, authenticated;
 revoke execute on function public.handle_new_auth_user() from public, anon, authenticated;
 revoke execute on function public.set_updated_at() from public, anon, authenticated;
 grant execute on function public.is_approved_admin() to authenticated;

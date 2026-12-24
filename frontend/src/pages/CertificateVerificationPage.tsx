@@ -13,6 +13,18 @@ interface VerifiedCertificate {
   status: 'active' | 'revoked'
 }
 
+function formatCompletionDate(value: string) {
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(value)
+    ? new Date(`${value}T12:00:00`)
+    : new Date(value)
+  if (Number.isNaN(date.getTime())) return value
+  return new Intl.DateTimeFormat(undefined, {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+  }).format(date)
+}
+
 function CertificateVerificationPage() {
   const { certificateId = '' } = useParams()
   const [certificate, setCertificate] = useState<VerifiedCertificate | null>(null)
@@ -87,7 +99,7 @@ function CertificateVerificationPage() {
             <div><dt>Certificate ID</dt><dd>{certificate.certificate_id}</dd></div>
             <div><dt>Student</dt><dd>{certificate.student_name}</dd></div>
             <div><dt>Course</dt><dd>{certificate.course_title}</dd></div>
-            <div><dt>Completed</dt><dd>{certificate.completion_date}</dd></div>
+            <div><dt>Completed</dt><dd>{formatCompletionDate(certificate.completion_date)}</dd></div>
             <div><dt>Institute</dt><dd>{certificate.institute_name}</dd></div>
             {!valid && <div><dt>Status</dt><dd>Revoked</dd></div>}
           </dl>

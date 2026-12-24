@@ -163,7 +163,7 @@ function AuthPage() {
         }
 
         setSuccess(
-          'Your account request was submitted. Check your email to confirm your address, then sign in to see your approval status.',
+          'Your account request was submitted. Confirm your email, then wait for admin approval before accessing your dashboard. Sign in any time to check your approval status.',
         )
       } else {
         const { data, error: signinError } = await supabase.auth.signInWithPassword({

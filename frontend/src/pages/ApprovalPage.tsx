@@ -52,19 +52,28 @@ function ApprovalPage() {
 
   const rejected = profile?.approval_status === 'rejected'
   const suspended = profile?.approval_status === 'suspended'
+  const pending = profile?.approval_status === 'pending'
 
   return (
     <main className="approval-page">
       <section className="approval-card" aria-live="polite">
-        <span className={`approval-icon ${rejected || suspended ? 'approval-icon-error' : ''}`}>
-          {rejected || suspended ? (
+        <span className={`approval-icon ${rejected || suspended || (!loading && !profile) ? 'approval-icon-error' : ''}`}>
+          {rejected || suspended || (!loading && !profile) ? (
             <ShieldX size={27} />
           ) : (
             <Clock3 size={27} />
           )}
         </span>
-        <span className={`approval-badge ${rejected || suspended ? 'approval-badge-error' : ''}`}>
-          {loading ? 'Checking account' : rejected ? 'Request declined' : suspended ? 'Account suspended' : 'Pending approval'}
+        <span className={`approval-badge ${rejected || suspended || (!loading && !profile) ? 'approval-badge-error' : ''}`}>
+          {loading
+            ? 'Checking account'
+            : rejected
+              ? 'Request declined'
+              : suspended
+                ? 'Account suspended'
+                : pending
+                  ? 'Pending approval'
+                  : 'Status unavailable'}
         </span>
         <h1>
           {loading
@@ -73,7 +82,9 @@ function ApprovalPage() {
               ? 'Your request was not approved'
               : suspended
                 ? 'Your access is paused'
-                : 'Thanks for signing up'}
+                : pending
+                  ? 'Thanks for signing up'
+                  : 'We couldn’t confirm your status'}
         </h1>
         <p className="approval-description">
           {loading
@@ -83,7 +94,9 @@ function ApprovalPage() {
                 'Your account request was declined. Contact the institute if you need more information.'
               : suspended
                 ? 'This account is currently suspended. Please contact the institute for assistance.'
-                : 'Your account is waiting for institute approval. You can return here after approval to continue to your portal.'}
+                : pending
+                  ? 'Your account is waiting for admin approval. Once approved, sign in again to access your dashboard.'
+                  : 'We could not load your account profile, so your approval status is unknown. Refresh the status or contact the institute for help.'}
         </p>
 
         {profile && (
