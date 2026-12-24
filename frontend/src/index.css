@@ -3093,6 +3093,346 @@ input:focus-visible {
   margin-top: 16px;
 }
 
+.assessment-module-panel {
+  padding: 18px;
+}
+
+.assessment-module {
+  display: grid;
+  gap: 18px;
+}
+
+.assessment-batch-selector {
+  display: grid;
+  gap: 16px;
+}
+
+.assessment-batch-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.assessment-batch-heading h2 {
+  margin: 0;
+  color: #1c3248;
+  font-size: 16px;
+}
+
+.assessment-batch-heading p {
+  margin: 5px 0 0;
+  color: #7d8da0;
+  font-size: 11px;
+}
+
+.assessment-batch-heading > span {
+  color: #168e87;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.assessment-batch-grid,
+.assessment-card-grid,
+.assessment-result-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 14px;
+}
+
+.assessment-batch-card,
+.assessment-card,
+.assessment-result-card {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 16px;
+  border: 1px solid #e2e9ef;
+  border-radius: 13px;
+  background: #fff;
+  box-shadow: 0 8px 24px rgba(18, 42, 68, 0.045);
+}
+
+.assessment-batch-card {
+  cursor: pointer;
+  text-align: left;
+}
+
+.assessment-batch-card:hover {
+  border-color: #80cbc6;
+  box-shadow: 0 10px 28px rgba(19, 145, 139, 0.1);
+}
+
+.assessment-batch-icon {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  place-items: center;
+  border-radius: 11px;
+  color: #168e87;
+  background: #e8f6f4;
+}
+
+.assessment-batch-category,
+.assessment-card-type {
+  color: #168e87;
+  font-size: 9px;
+  font-weight: 750;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.assessment-batch-card strong,
+.assessment-card h3 {
+  color: #243a4f;
+  font-size: 14px;
+}
+
+.assessment-batch-card > span:not(.assessment-batch-icon):not(.assessment-batch-category):not(.assessment-batch-open) {
+  color: #7d8da0;
+  font-size: 10px;
+}
+
+.assessment-batch-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: auto;
+  color: #1769d2;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.assessment-batch-bar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 14px;
+  border: 1px solid #e2e9ef;
+  border-radius: 11px;
+  background: #f8fbfc;
+}
+
+.assessment-batch-bar > div {
+  display: grid;
+  gap: 2px;
+}
+
+.assessment-batch-bar > div span {
+  color: #8291a2;
+  font-size: 9px;
+  text-transform: uppercase;
+}
+
+.assessment-batch-bar > div strong {
+  color: #253b50;
+  font-size: 12px;
+}
+
+.assessment-batch-badge {
+  margin-left: auto;
+  padding: 5px 8px;
+  border-radius: 99px;
+  color: #087f79;
+  background: #e8f6f4;
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.assessment-panel,
+.assessment-results-panel,
+.assessment-review-list,
+.assessment-audit-panel {
+  display: grid;
+  gap: 15px;
+}
+
+.assessment-card p {
+  margin: 0;
+  color: #66798c;
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.assessment-card-meta,
+.assessment-card .assessment-submit-form,
+.assessment-card .assessment-attempt,
+.assessment-grade-form {
+  display: grid;
+  width: 100%;
+  gap: 9px;
+}
+
+.assessment-card-meta {
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  color: #61768a;
+  font-size: 10px;
+}
+
+.assessment-card-meta span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.assessment-locked {
+  margin: 0;
+  padding: 9px 11px;
+  border-radius: 8px;
+  color: #65798b;
+  background: #f3f7f8;
+  font-size: 10px;
+}
+
+.assessment-timer {
+  color: #1769d2;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.assessment-question-builder {
+  display: grid;
+  gap: 11px;
+  padding: 13px;
+  border: 1px solid #dfe7ed;
+  border-radius: 10px;
+  background: #f8fbfc;
+}
+
+.assessment-question-draft {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+  padding: 11px;
+  border: 1px solid #e2e9ef;
+  border-radius: 9px;
+  background: #fff;
+}
+
+.assessment-review-section {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid #e2e9ef;
+  border-radius: 11px;
+}
+
+.assessment-review-heading,
+.assessment-submission-card,
+.assessment-submission-card > div,
+.assessment-result-card > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.assessment-review-heading > div,
+.assessment-submission-card > div,
+.assessment-result-card > div {
+  display: grid;
+  gap: 3px;
+}
+
+.assessment-review-heading span,
+.assessment-submission-card span,
+.assessment-result-card span {
+  color: #8291a2;
+  font-size: 9px;
+}
+
+.assessment-review-heading h3 {
+  margin: 0;
+  color: #253b50;
+  font-size: 13px;
+}
+
+.assessment-submission-card {
+  flex-wrap: wrap;
+  padding: 11px;
+  border: 1px solid #e6edf2;
+  border-radius: 9px;
+  background: #f9fbfc;
+}
+
+.assessment-submission-card strong {
+  color: #30485d;
+  font-size: 11px;
+}
+
+.assessment-read-only {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #168e87 !important;
+}
+
+.assessment-audit-panel article {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid #e5ebf0;
+  border-radius: 9px;
+}
+
+.assessment-audit-panel code {
+  color: #586d80;
+  font-size: 9px;
+  overflow-wrap: anywhere;
+}
+
+.assessment-weights-panel {
+  display: grid;
+  gap: 11px;
+  padding: 14px;
+  border: 1px solid #e2e9ef;
+  border-radius: 11px;
+  background: #f9fbfc;
+}
+
+.assessment-weight-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.assessment-result-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.assessment-result-card dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: 100%;
+  gap: 7px;
+  margin: 0;
+}
+
+.assessment-result-card dl div {
+  display: grid;
+  gap: 2px;
+  padding: 8px;
+  border-radius: 8px;
+  background: #f6f9fb;
+}
+
+.assessment-result-card dt {
+  color: #8291a2;
+  font-size: 8px;
+  text-transform: uppercase;
+}
+
+.assessment-result-card dd {
+  margin: 0;
+  color: #30485d;
+  font-size: 10px;
+  font-weight: 700;
+}
+
 .certificate-admin {
   display: grid;
   gap: 25px;

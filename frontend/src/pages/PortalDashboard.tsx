@@ -42,6 +42,10 @@ import logoUrl from '../../../assets/logo.jpg'
 import logoDataUrl from '../../../assets/logo.jpg?inline'
 import { StudentQuizPanel, TeacherQuizPanel } from './QuizWorkflows'
 import { AnnouncementComposer } from './AnnouncementEventWorkflows'
+import {
+  AssessmentModule,
+  type AssessmentSection,
+} from './AssessmentModule'
 
 interface NavItem {
   id: string
@@ -71,8 +75,9 @@ const navigation: Record<PortalRole, NavItem[]> = {
     { id: 'lessons-modules', label: 'Lessons & Modules', icon: NotebookTabs },
     { id: 'assignments', label: 'Assignments', icon: ClipboardList },
     { id: 'projects', label: 'Projects', icon: FolderKanban },
-    { id: 'quizzes-exams', label: 'Quizzes & Exams', icon: FileText },
-    { id: 'results-gradebook', label: 'Results & Gradebook', icon: Activity },
+    { id: 'quizzes', label: 'Quizzes', icon: FileText },
+    { id: 'tests', label: 'Tests', icon: FileText },
+    { id: 'results', label: 'Results', icon: Activity },
     { id: 'certificates', label: 'Certificates', icon: Award },
     { id: 'announcements', label: 'Announcements', icon: Bell },
     { id: 'settings', label: 'Settings', icon: Settings },
@@ -87,8 +92,9 @@ const navigation: Record<PortalRole, NavItem[]> = {
     { id: 'projects', label: 'Projects', icon: FolderKanban },
     { id: 'coding-exercises', label: 'Coding Exercises', icon: Code2 },
     { id: 'student-submissions', label: 'Student Submissions', icon: ArrowDownToLine },
-    { id: 'quizzes-tests', label: 'Quizzes & Tests', icon: FileText },
-    { id: 'results-gradebook', label: 'Results & Gradebook', icon: Activity },
+    { id: 'quizzes', label: 'Quizzes', icon: FileText },
+    { id: 'tests', label: 'Tests', icon: FileText },
+    { id: 'results', label: 'Results', icon: Activity },
     { id: 'announcements', label: 'Announcements', icon: Bell },
     { id: 'profile', label: 'Profile', icon: Settings },
   ],
@@ -101,10 +107,10 @@ const navigation: Record<PortalRole, NavItem[]> = {
     { id: 'programming-notes', label: 'Programming Notes', icon: NotebookTabs },
     { id: 'assignments', label: 'Assignments', icon: ClipboardList },
     { id: 'coding-exercises', label: 'Coding Exercises', icon: Code2 },
-    { id: 'my-projects', label: 'My Projects', icon: FolderKanban },
-    { id: 'submit-projects', label: 'Submit Projects', icon: ArrowDownToLine },
-    { id: 'quizzes-exams', label: 'Quizzes & Exams', icon: FileText },
-    { id: 'my-results', label: 'My Results', icon: Activity },
+    { id: 'projects', label: 'Projects', icon: FolderKanban },
+    { id: 'quizzes', label: 'Quizzes', icon: FileText },
+    { id: 'tests', label: 'Tests', icon: FileText },
+    { id: 'results', label: 'Results', icon: Activity },
     { id: 'course-progress', label: 'Course Progress', icon: Activity },
     { id: 'certificates', label: 'Certificates', icon: Award },
     { id: 'announcements', label: 'Announcements', icon: Bell },
@@ -130,6 +136,18 @@ const courseScopedSections = new Set([
   'my-results',
   'certificates',
 ])
+
+const assessmentSections = new Set<AssessmentSection>([
+  'assignments',
+  'projects',
+  'quizzes',
+  'tests',
+  'results',
+])
+
+function isAssessmentSection(section: string): section is AssessmentSection {
+  return assessmentSections.has(section as AssessmentSection)
+}
 
 function isRow(value: unknown): value is Row {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -1808,7 +1826,18 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
             </section>
           )}
 
+          {isAssessmentSection(section) && (
+            <section className="data-panel assessment-module-panel">
+              <AssessmentModule
+                profile={profile}
+                role={role}
+                section={section}
+              />
+            </section>
+          )}
+
           {section !== 'dashboard' &&
+            !isAssessmentSection(section) &&
             !((section === 'students' || section === 'teachers') && role === 'admin') &&
             !(section === 'courses' && role === 'admin') &&
             !(section === 'my-courses' && role === 'student') &&

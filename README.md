@@ -14,9 +14,11 @@ Responsive role-based LMS for App Development training. The active application u
    This creates the full LMS database.
 3. Run the complete [`database/lms_management_schema.sql`](./database/lms_management_schema.sql) file in the Supabase **SQL Editor**.
    This management migration adds the permanent `INX-STU-####` / `INX-TCH-####` ID trigger, direct `courses.teacher_id` assignment, enrollment uniqueness, and safe Admin deletion/RLS support. Run it after `database/schema.sql` and re-run it after updating the app.
-4. In **Authentication → URL Configuration**, set the local Site URL to `http://localhost:5173` and allow the redirect URL `http://localhost:5173/reset-password` (add your deployed URLs when hosting). Keep Email confirmation enabled so users verify their address before signing in.
-5. Copy `frontend/.env.example` to `frontend/.env.local` and set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. These are public client values. **Never** use a service-role or `sb_secret_` key in a `VITE_*` variable.
-6. In `frontend/`, run `npm install`, then `npm run dev`. Open the Vite URL shown in the terminal.
+4. Run [`supabase/migrations/assessments_module.sql`](./supabase/migrations/assessments_module.sql) in the Supabase **SQL Editor**.
+   This creates the unified assessments/submissions model, server-side deadline/timer enforcement, private submission Storage policies, grading weights, publishable batch results, and audit logging.
+5. In **Authentication → URL Configuration**, set the local Site URL to `http://localhost:5173` and allow the redirect URL `http://localhost:5173/reset-password` (add your deployed URLs when hosting). Keep Email confirmation enabled so users verify their address before signing in.
+6. Copy `frontend/.env.example` to `frontend/.env.local` and set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. These are public client values. **Never** use a service-role or `sb_secret_` key in a `VITE_*` variable.
+7. In `frontend/`, run `npm install`, then `npm run dev`. Open the Vite URL shown in the terminal.
 
 Vite reads `frontend/.env.local` at startup. Restart the dev server after changing it. Do not use VS Code Live Server for this React/Vite application.
 
