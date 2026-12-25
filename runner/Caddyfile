@@ -1,0 +1,19 @@
+{$RUNNER_DOMAIN} {
+  @execute {
+    method POST
+    path /api/v2/execute
+  }
+
+  handle @execute {
+    basic_auth {
+      {$RUNNER_USER} {$RUNNER_PASSWORD_HASH}
+    }
+    reverse_proxy piston:2000 {
+      header_up -Authorization
+    }
+  }
+
+  handle {
+    respond "Not found" 404
+  }
+}

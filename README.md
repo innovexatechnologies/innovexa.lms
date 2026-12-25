@@ -16,15 +16,19 @@ Responsive role-based LMS for App Development training. The active application u
    This management migration adds the permanent `INX-STU-####` / `INX-TCH-####` ID trigger, direct `courses.teacher_id` assignment, enrollment uniqueness, and safe Admin deletion/RLS support. Run it after `database/schema.sql` and re-run it after updating the app.
 4. Run [`supabase/migrations/assessments_module.sql`](./supabase/migrations/assessments_module.sql) in the Supabase **SQL Editor**.
    This creates the unified assessments/submissions model, server-side deadline/timer enforcement, private submission Storage policies, grading weights, publishable batch results, and audit logging.
-5. Run [`supabase/migrations/announcements_module.sql`](./supabase/migrations/announcements_module.sql) in the Supabase **SQL Editor**.
+5. Run [`supabase/migrations/student_teacher_workflows.sql`](./supabase/migrations/student_teacher_workflows.sql) in the Supabase **SQL Editor**.
+   This adds course-scoped coding exercises and submissions, server-enforced late rules and grading RPC, and protected notification read-state updates.
+6. Run [`supabase/migrations/coding_runner_limits.sql`](./supabase/migrations/coding_runner_limits.sql) in the Supabase **SQL Editor**.
+   This adds the private, server-enforced daily code execution counters (50 runs per approved Student and 100 per approved Teacher, in UTC).
+7. Run [`supabase/migrations/announcements_module.sql`](./supabase/migrations/announcements_module.sql) in the Supabase **SQL Editor**.
    This creates the unified Admin/Teacher announcement model, batch visibility, read tracking, indexes, updated-at trigger, and RLS policies.
-6. Run [`supabase/migrations/certificates_module.sql`](./supabase/migrations/certificates_module.sql) in the Supabase **SQL Editor**.
+8. Run [`supabase/migrations/certificates_module.sql`](./supabase/migrations/certificates_module.sql) in the Supabase **SQL Editor**.
    This extends the existing certificate register with pending approval, snapshots, unique codes/hash, public verification RPC, private PDF storage, and RLS.
-7. Run [`supabase/migrations/admin_panel_operations.sql`](./supabase/migrations/admin_panel_operations.sql) in the Supabase **SQL Editor**.
+9. Run [`supabase/migrations/admin_panel_operations.sql`](./supabase/migrations/admin_panel_operations.sql) in the Supabase **SQL Editor**.
    This enables the Admin calendar, editable institute settings, and role-targeted notification delivery/read monitoring, including the notification RPC and RLS policies.
-8. In **Authentication → URL Configuration**, set the local Site URL to `http://localhost:5173` and allow the redirect URL `http://localhost:5173/reset-password` (add your deployed URLs when hosting). Keep Email confirmation enabled so users verify their address before signing in.
-9. Copy `frontend/.env.example` to `frontend/.env.local` and set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. These are public client values. **Never** use a service-role or `sb_secret_` key in a `VITE_*` variable.
-10. In `frontend/`, run `npm install`, then `npm run dev`. Open the Vite URL shown in the terminal.
+10. In **Authentication → URL Configuration**, set the local Site URL to `http://localhost:5173` and allow the redirect URL `http://localhost:5173/reset-password` (add your deployed URLs when hosting). Keep Email confirmation enabled so users verify their address before signing in.
+11. Copy `frontend/.env.example` to `frontend/.env.local` and set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. These are public client values. **Never** use a service-role or `sb_secret_` key in a `VITE_*` variable.
+12. In `frontend/`, run `npm install`, then `npm run dev`. Open the Vite URL shown in the terminal.
 
 Vite reads `frontend/.env.local` at startup. Restart the dev server after changing it. Do not use VS Code Live Server for this React/Vite application.
 
@@ -57,9 +61,20 @@ Deploy the function with the Supabase CLI from the repository root:
 supabase functions deploy admin-create-user
 supabase functions deploy admin-delete-user
 supabase functions deploy admin-approve-certificate
+supabase functions deploy run-coding-exercise
 ```
 
-The hosted Supabase Edge Function supplies `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `SUPABASE_SERVICE_ROLE_KEY`; configure `FRONTEND_ORIGIN` for the deployed application as needed. The service-role key remains server-side. Do not add it to frontend env files or source control.
+The hosted Supabase Edge Function supplies `SUPABASE_URL` and `SUPABASE_ANON_KEY`; other privileged functions also use the server-only `SUPABASE_SERVICE_ROLE_KEY`. Configure `FRONTEND_ORIGIN` for the deployed application. Do not add any server secrets to frontend env files or source control.
+
+## Self-hosted coding runner
+
+Student and Teacher code is executed only by the institute's Piston runner, never in the browser or through a public execution API. Deploy [`runner/docker-compose.yml`](./runner/docker-compose.yml) and [`runner/Caddyfile`](./runner/Caddyfile) on a dedicated Linux host with Docker and cgroup v2. The upstream Piston API uses a privileged container for its Isolate sandbox; isolate this host, keep its packages patched, and do not expose port 2000 publicly. The included compose file binds that port to loopback only and exposes the execution route through HTTPS Caddy Basic Auth.
+
+1. Point a DNS name at the runner host. In `runner/`, copy `.env.example` to `.env`, set `RUNNER_DOMAIN` and `RUNNER_USER`, and replace `RUNNER_PASSWORD_HASH` with a Caddy hash for a long random password (keep the hash single-quoted in `.env`). Keep the matching un-hashed password only as a Supabase Function secret; do not commit it or put it in frontend configuration.
+2. Start the services with `docker compose --env-file .env up -d`. Use the official Piston CLI to install the required runtimes into the persistent Piston package volume: `node`, `typescript`, `python`, `dart`, `kotlin`, and `swift`. For example, from the official Piston checkout's `cli/` directory, run `npm install` and then `node index.js -u http://127.0.0.1:2000 ppman install python` (repeat for each package). From the runner host, verify all six runtime names with `curl http://127.0.0.1:2000/api/v2/runtimes` before enabling execution; the runtime-management endpoints are intentionally not exposed through Caddy.
+3. In Supabase **Project Settings → Edge Functions → Secrets**, set `CODE_RUNNER_URL` to `https://runner.example.com/api/v2/execute`, `CODE_RUNNER_USER` to the configured runner user, and `CODE_RUNNER_PASSWORD` to the matching un-hashed password. Set `FRONTEND_ORIGIN` to the deployed web-app origin as well.
+
+The Edge Function verifies the signed-in approved Student/Teacher and course access, then reserves the role's daily quota in PostgreSQL before forwarding code. It limits source to 100 KB, stdin to 4 KB, compile time to 10 seconds, run time to 3 seconds, compile memory to 512 MiB, and run memory to 256 MiB. Failed and timed-out runner calls count toward the quota. Source/stdin are not persisted by the execution path; normal exercise submission storage remains separate. Piston packages must be installed by the operator, not from student requests.
 
 ## Existing legacy data
 
@@ -67,9 +82,9 @@ The earlier setup created a private custom `public.users` table and a non-Supaba
 
 ## Current implementation coverage
 
-Implemented: Supabase Auth signup/login/password recovery/logout, role and approval route guards, pending/rejected account pages, RLS-backed Admin approval queues and enrollment decisions, data-driven course categories/course creation/editing, teacher assignment, course publishing/archive, learner enrollment requests, editable institute settings, Admin calendar events and assessment-deadline monitoring, role-targeted Admin notifications with read monitoring, scoped live dashboard data, profile editing, teacher lesson/module publishing with protected material uploads, student lesson progress, assignment/project create-submit-download-grade workflows, teacher quiz authoring, timed student quiz attempts with protected answer keys and automatic MCQ/True-False marks, transactional manual short-answer grading, batch-weighted/publishable results, Admin certificate approval/issue/revoke with audit, student certificate views, downloadable PDFs with QR verification links, public certificate verification, and announcements.
+Implemented: Supabase Auth signup/login/password recovery/logout, role and approval route guards, pending/rejected account pages, RLS-backed Admin approval queues and enrollment decisions, data-driven course categories/course creation/editing, teacher assignment, course publishing/archive, learner enrollment requests, editable institute settings, Admin calendar events and assessment-deadline monitoring, role-targeted Admin notifications with read monitoring, Student/Teacher calendar and notification inboxes with protected read-state updates, per-course Student progress and Teacher progress/grading analytics, course-scoped coding exercise authoring/draft/submission/review/grading and isolated Piston execution with server-enforced role quotas and resource limits, scoped live dashboard data, profile editing, teacher lesson/module publishing with protected material uploads, student lesson progress, assignment/project create-submit-download-grade workflows, teacher quiz authoring, timed student quiz attempts with protected answer keys and automatic MCQ/True-False marks, transactional manual short-answer grading, batch-weighted/publishable results, Admin certificate approval/issue/revoke with audit, student certificate views, downloadable PDFs with QR verification links, public certificate verification, and announcements.
 
-The Admin calendar is exposed in the Admin navigation and combines managed events with assessment deadlines. Calendar views for Students and Teachers remain part of their subsequent panel work.
+The Admin calendar combines managed events with assessment deadlines. Student and Teacher calendars show role-scoped events and published assessment deadlines. Student course completion is calculated from published lessons completed and published assessments submitted; Teacher analytics are restricted to assigned courses and approved enrollees.
 
 If you re-run [`database/schema.sql`](./database/schema.sql) after it has already been installed, re-run the module migrations above afterward in the same order. In particular, `certificates_module.sql` must be run after the base schema because it replaces the legacy public verifier and removes the old certificate policy/issue trigger.
 
@@ -77,7 +92,7 @@ If you re-run [`database/schema.sql`](./database/schema.sql) after it has alread
 
 Each approved Student or Teacher keeps one Auth account and receives one immutable sequential `unique_code` (`INX-STU-0001` or `INX-TCH-0001`). That ID is assigned when the profile is approved and is shared across all courses. Students enroll in multiple courses through `enrollments`; each student/course pair is unique. A Teacher can teach multiple courses through `courses.teacher_id`, with one assigned teacher per course. No `course_teachers` table is used. The migration carries forward a legacy course assignment only when exactly one instructor was assigned; courses with multiple legacy instructors are left unassigned for an Admin to review. The legacy `course_instructors` table is retained but locked down rather than deleted.
 
-Still required before describing the LMS as complete: gradebook aggregation, coding-exercise execution, Student/Teacher notification inbox and read-state UX, and Student/Teacher calendar workflows. The Admin course catalog editing/archive, settings CRUD, calendar, and notification delivery/monitoring workflows are implemented. The SQL schema includes tables/policies for unfinished areas, but schema coverage does not mean those end-user workflows are complete. No live Supabase SQL/RLS or Edge Function workflow has been validated in this workspace.
+Still required before describing the LMS as complete: gradebook aggregation beyond the current per-course assessment analytics, deployment of the self-hosted runner and its six language runtimes, and live Supabase SQL/RLS/Edge Function validation. The runner integration is implemented but cannot execute until its migration, runner host, and Edge Function secrets are configured.
 
 ## Validation
 

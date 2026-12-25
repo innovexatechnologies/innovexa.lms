@@ -1,0 +1,38 @@
+services:
+  piston:
+    image: ghcr.io/engineer-man/piston:latest
+    restart: unless-stopped
+    privileged: true
+    ports:
+      - "127.0.0.1:2000:2000"
+    volumes:
+      - piston_packages:/piston/packages
+    tmpfs:
+      - /tmp:exec
+    networks:
+      - runner
+
+  gateway:
+    image: caddy:2
+    restart: unless-stopped
+    environment:
+      RUNNER_DOMAIN: ${RUNNER_DOMAIN:?Set RUNNER_DOMAIN in runner/.env}
+      RUNNER_USER: ${RUNNER_USER:?Set RUNNER_USER in runner/.env}
+      RUNNER_PASSWORD_HASH: ${RUNNER_PASSWORD_HASH:?Set RUNNER_PASSWORD_HASH in runner/.env}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - runner
+
+volumes:
+  piston_packages:
+  caddy_data:
+  caddy_config:
+
+networks:
+  runner:

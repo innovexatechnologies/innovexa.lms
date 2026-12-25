@@ -51,10 +51,16 @@ import {
   type AdminOperationsSection,
 } from './AdminOperationsModule'
 import { loadAdminUnreadNotificationCount } from '../services/adminOperationsService'
+import { loadUnreadNotificationCount as loadRecipientUnreadNotificationCount } from '../services/learningWorkflowService'
 import {
   AssessmentModule,
   type AssessmentSection,
 } from './AssessmentModule'
+import {
+  LearningWorkflowModule,
+  type LearningWorkflowSection,
+} from './LearningWorkflowModule'
+import { CodingExerciseModule } from './CodingExerciseModule'
 
 interface NavItem {
   id: string
@@ -106,7 +112,10 @@ const navigation: Record<PortalRole, NavItem[]> = {
     { id: 'quizzes', label: 'Quizzes', icon: FileText },
     { id: 'tests', label: 'Tests', icon: FileText },
     { id: 'results', label: 'Results', icon: Activity },
+    { id: 'student-progress', label: 'Student Progress', icon: Activity },
     { id: 'announcements', label: 'Announcements', icon: Bell },
+    { id: 'calendar', label: 'Calendar', icon: CalendarDays },
+    { id: 'notifications', label: 'Notifications', icon: Bell },
     { id: 'profile', label: 'Profile', icon: Settings },
   ],
   student: [
@@ -125,6 +134,8 @@ const navigation: Record<PortalRole, NavItem[]> = {
     { id: 'course-progress', label: 'Course Progress', icon: Activity },
     { id: 'certificates', label: 'Certificates', icon: Award },
     { id: 'announcements', label: 'Announcements', icon: Bell },
+    { id: 'calendar', label: 'Calendar', icon: CalendarDays },
+    { id: 'notifications', label: 'Notifications', icon: Bell },
     { id: 'my-profile', label: 'My Profile', icon: Settings },
   ],
 }
@@ -162,6 +173,23 @@ function isAssessmentSection(section: string): section is AssessmentSection {
 
 function isAdminOperationsSection(section: string): section is AdminOperationsSection {
   return section === 'calendar' || section === 'notifications' || section === 'settings'
+}
+
+function isLearningWorkflowSection(
+  role: PortalRole,
+  section: string,
+): section is LearningWorkflowSection {
+  if (role === 'student') {
+    return section === 'calendar'
+      || section === 'notifications'
+      || section === 'course-progress'
+  }
+  if (role === 'teacher') {
+    return section === 'calendar'
+      || section === 'notifications'
+      || section === 'student-progress'
+  }
+  return false
 }
 
 function isRow(value: unknown): value is Row {
@@ -288,8 +316,8 @@ function sectionDescription(role: PortalRole, section: string) {
         : 'Build practical projects and submit your work for review.'
   }
   if (section === 'coding-exercises') return role === 'teacher'
-    ? 'Publish coding exercises for learners in your courses.'
-    : 'Practice coding with exercises assigned to your courses.'
+    ? 'Create exercises, review student code, and record marks and feedback.'
+    : 'Edit coding solutions, save drafts, and submit your work for review.'
   if (section === 'student-submissions') return 'Review submitted work and provide clear, timely feedback.'
   if (section.startsWith('quizzes') || section === 'quizzes-exams') {
     return role === 'teacher'
@@ -310,10 +338,19 @@ function sectionDescription(role: PortalRole, section: string) {
     ? 'Stay up to date with institute and course announcements.'
     : 'Share important updates with the right learning community.'
   if (section === 'settings') return 'Manage institute configuration and platform preferences.'
-  if (section === 'calendar') return 'Manage institute events and review course assessment deadlines.'
-  if (section === 'notifications') return 'Send account notifications and monitor delivery and read status.'
+  if (section === 'calendar') return role === 'admin'
+    ? 'Manage institute events and review course assessment deadlines.'
+    : 'View institute events and deadlines for your courses.'
+  if (section === 'notifications') return role === 'admin'
+    ? 'Send account notifications and monitor delivery and read status.'
+    : 'Read account notifications and follow related portal links.'
   if (section === 'profile' || section === 'my-profile') return 'Keep your account details accurate and up to date.'
-  if (section === 'course-progress') return 'Track your learning activity and completed lessons by course.'
+  if (section === 'course-progress') {
+    return 'Track published lessons completed and assessments submitted in each enrolled course.'
+  }
+  if (section === 'student-progress') {
+    return 'Review course completion, submissions awaiting review, and graded averages.'
+  }
   return 'Work with live records available to your account.'
 }
 
@@ -495,6 +532,7 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
   const [deletingUser, setDeletingUser] = useState(false)
   const [announcementUnreadCount, setAnnouncementUnreadCount] = useState(0)
   const [adminNotificationUnreadCount, setAdminNotificationUnreadCount] = useState(0)
+  const [recipientNotificationUnreadCount, setRecipientNotificationUnreadCount] = useState(0)
 
   const role = profile.role
   const items = navigation[role]
@@ -545,6 +583,27 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
       void Promise.resolve().then(refreshAdminNotificationUnreadCount)
     }
   }, [refreshAdminNotificationUnreadCount, role])
+
+  const refreshRecipientNotificationUnreadCount = useCallback(async () => {
+    if (role === 'admin') return
+    try {
+      setRecipientNotificationUnreadCount(
+        await loadRecipientUnreadNotificationCount(profile.id),
+      )
+    } catch (countError) {
+      setError(
+        countError instanceof Error
+          ? countError.message
+          : 'Could not load notification read status.',
+      )
+    }
+  }, [profile.id, role])
+
+  useEffect(() => {
+    if (role !== 'admin') {
+      void Promise.resolve().then(refreshRecipientNotificationUnreadCount)
+    }
+  }, [refreshRecipientNotificationUnreadCount, role])
 
   const filteredCourses = useMemo(
     () =>
@@ -733,6 +792,10 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
     if (!supabase) return
     setRows([])
     if (role === 'admin' && isAdminOperationsSection(section)) return
+    if (
+      isLearningWorkflowSection(role, section)
+      || (section === 'coding-exercises' && (role === 'student' || role === 'teacher'))
+    ) return
 
     let result:
       | { data: unknown; error: { message: string } | null }
@@ -1481,6 +1544,9 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
               {id === 'notifications' && adminNotificationUnreadCount > 0 && (
                 <span className="sidebar-unread-badge">{adminNotificationUnreadCount}</span>
               )}
+              {id === 'notifications' && recipientNotificationUnreadCount > 0 && (
+                <span className="sidebar-unread-badge">{recipientNotificationUnreadCount}</span>
+              )}
             </NavLink>
           ))}
         </nav>
@@ -2001,6 +2067,20 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
               />
             </section>
           )}
+          {isLearningWorkflowSection(role, section) && (
+            <section className="data-panel learning-workflow-panel">
+              <LearningWorkflowModule
+                onNotificationsChanged={() => void refreshRecipientNotificationUnreadCount()}
+                profile={profile}
+                section={section}
+              />
+            </section>
+          )}
+          {section === 'coding-exercises' && (role === 'student' || role === 'teacher') && (
+            <section className="data-panel coding-exercise-module-panel">
+              <CodingExerciseModule profile={profile} role={role} />
+            </section>
+          )}
           {role === 'admin' && isAdminOperationsSection(section) && (
             <section className="data-panel admin-operations-panel">
               <AdminOperationsModule
@@ -2013,6 +2093,8 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
 
           {section !== 'dashboard' &&
             !isAssessmentSection(section) &&
+            !isLearningWorkflowSection(role, section) &&
+            !(section === 'coding-exercises' && (role === 'student' || role === 'teacher')) &&
             !(role === 'admin' && isAdminOperationsSection(section)) &&
             !(section === 'announcements') &&
             !(section === 'certificates') &&
@@ -2141,25 +2223,30 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
                   'programming-notes',
                   'coding-exercises',
                 ].includes(section) && role === 'student' ? (
-                  <div className="work-card-list">
-                    {loading ? (
-                      <div className="table-loading" role="status">
-                        <span className="loading-spinner" /> Loading lessons…
-                      </div>
-                    ) : filteredRows.length === 0 ? (
-                      <div className="empty-state">
-                        <BookOpen size={24} />
-                        <strong>No lessons published</strong>
-                        <span>Published course lessons will appear here.</span>
-                      </div>
-                    ) : filteredRows.map((row) => (
-                      <LessonCard
-                        key={String(row.id)}
-                        row={row}
-                        studentId={profile.id}
-                      />
-                    ))}
-                  </div>
+                  <>
+                    {section === 'coding-classroom' && (
+                      <CodingExerciseModule profile={profile} role="student" />
+                    )}
+                    <div className="work-card-list">
+                      {loading ? (
+                        <div className="table-loading" role="status">
+                          <span className="loading-spinner" /> Loading lessons…
+                        </div>
+                      ) : filteredRows.length === 0 ? (
+                        <div className="empty-state">
+                          <BookOpen size={24} />
+                          <strong>No lessons published</strong>
+                          <span>Published course lessons will appear here.</span>
+                        </div>
+                      ) : filteredRows.map((row) => (
+                        <LessonCard
+                          key={String(row.id)}
+                          row={row}
+                          studentId={profile.id}
+                        />
+                      ))}
+                    </div>
+                  </>
                 ) : (section === 'assignments' || section === 'my-projects') && role === 'student' ? (
                   <div className="work-card-list">
                     {loading ? (
