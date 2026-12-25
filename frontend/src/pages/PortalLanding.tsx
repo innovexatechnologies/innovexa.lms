@@ -59,7 +59,7 @@ function PortalLanding() {
           </h1>
           <p className="brand-description">
             A focused learning space for the people creating tomorrow&apos;s
-            technology. Start learning, teaching, or managing your institute.
+            technology. Learn, teach, and build practical skills together.
           </p>
 
           <ul className="brand-points">
@@ -113,20 +113,6 @@ function PortalLanding() {
           </header>
 
           <div className="portal-grid">
-            <Link className="portal-card portal-card-admin" to="/login/admin">
-              <span className="portal-icon portal-icon-admin">
-                <ShieldCheck size={22} />
-              </span>
-              <div className="portal-card-copy">
-                <h3>Admin portal</h3>
-                <p>Manage your institute and learning programs.</p>
-              </div>
-              <span className="portal-card-action">
-                <span>Admin sign in</span>
-                <ArrowRight size={16} />
-              </span>
-            </Link>
-
             {portals.map(({ title, description, role, action, icon: Icon, className }) => (
               <Link className="portal-card" key={role} to={`/login/${role}`}>
                 <span className={`portal-icon portal-icon-${className}`}>

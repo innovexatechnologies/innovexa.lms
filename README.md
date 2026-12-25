@@ -35,11 +35,13 @@ Responsive role-based LMS for App Development training. The active application u
    This extends the existing certificate register with pending approval, snapshots, unique codes/hash, public verification RPC, private PDF storage, and RLS.
 14. Run [`supabase/migrations/admin_panel_operations.sql`](./supabase/migrations/admin_panel_operations.sql) in the Supabase **SQL Editor**.
    This enables the Admin calendar, editable institute settings, and role-targeted notification delivery/read monitoring, including the notification RPC and RLS policies.
-15. In **Authentication → URL Configuration**, set the local Site URL to `http://localhost:5173` and allow the redirect URL `http://localhost:5173/reset-password` (add your deployed URLs when hosting). Keep Email confirmation enabled so users verify their address before signing in.
+15. In Supabase **Authentication → URL Configuration**, set **Site URL** to your production Vercel origin (for example, `https://your-app.vercel.app`). Add that origin and its `/reset-password` URL to **Redirect URLs**. Keep `http://localhost:5173` and `http://localhost:5173/reset-password` there for local development. `/admin` is an application route and does not need a separate Supabase redirect URL.
 16. Copy `frontend/.env.example` to `frontend/.env.local` and set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. These are public client values. **Never** use a service-role or `sb_secret_` key in a `VITE_*` variable.
 17. In `frontend/`, run `npm install`, then `npm run dev`. Open the Vite URL shown in the terminal.
 
 Vite reads `frontend/.env.local` at startup. Restart the dev server after changing it. Do not use VS Code Live Server for this React/Vite application.
+
+The public landing page offers Student and Teacher access only. Admins can open the dedicated sign-in page directly at `https://your-app.vercel.app/admin`; no Supabase SQL changes are needed for this route. Vercel serves the React app for direct routes using `frontend/vercel.json`.
 
 ## First Admin account
 

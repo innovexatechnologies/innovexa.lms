@@ -84,12 +84,13 @@ function isPortalRole(value: string | undefined): value is PortalRole {
   return value === 'admin' || value === 'student' || value === 'teacher'
 }
 
-function AuthPage() {
-  const { role: roleParam } = useParams()
+function AuthPage({ fixedRole }: { fixedRole?: PortalRole } = {}) {
+  const { role: routeRole } = useParams()
   const { pathname } = useLocation()
   const navigate = useNavigate()
   const { session, profile, loading, refreshProfile, signOut } = useAuth()
   const isSignup = pathname.startsWith('/signup/')
+  const roleParam = fixedRole ?? routeRole
   const [fullName, setFullName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')

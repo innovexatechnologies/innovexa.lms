@@ -6,7 +6,7 @@
 2. Copy `.env.example` to `.env` and set `VITE_API_URL` if the backend is not at `http://localhost:4000`.
 3. Start the frontend with `npm run dev`.
 
-The portal selector links to Admin, Student, and Teacher sign-in. Student and Teacher registration are available; Admin registration is intentionally unavailable.
+The public portal selector links to Student and Teacher sign-in. Admin sign-in is available directly at `/admin`; Admin registration is intentionally unavailable. On Vercel, set the project Root Directory to `frontend` so its `vercel.json` SPA rewrite serves direct routes such as `/admin`.
 
 ## Validation
 

@@ -101,6 +101,7 @@ function AppRoutes() {
     >
       <Routes>
         <Route path="/" element={<SessionRouter />} />
+        <Route path="/admin" element={<AuthPage fixedRole="admin" />} />
         <Route path="/login/:role" element={<AuthPage />} />
         <Route path="/signup/:role" element={<AuthPage />} />
         <Route path="/forgot-password" element={<PasswordRecoveryPage />} />
