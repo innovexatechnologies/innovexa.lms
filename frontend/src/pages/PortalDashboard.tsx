@@ -22,7 +22,6 @@ import {
   LogOut,
   Menu,
   NotebookTabs,
-  Pencil,
   Plus,
   Search,
   Settings,
@@ -61,6 +60,32 @@ import {
   type LearningWorkflowSection,
 } from './LearningWorkflowModule'
 import { CodingExerciseModule } from './CodingExerciseModule'
+import { CourseCatalogCard } from '../components/CourseCatalogCard'
+import {
+  CourseEditorForm,
+  type CourseEditorValues,
+} from '../components/CourseEditorForm'
+import type {
+  CourseCatalogItem,
+  CourseCategoryOption,
+} from '../types/course'
+import {
+  addApprovedStudentToCourse,
+  courseErrorMessage,
+  createCourseCategoryUpdate as publishCourseAwareness,
+  loadCourseManagementOptions,
+  loadCourseStudentManagementRows,
+  loadPortalCourseRows,
+  parseCourseCatalogItems,
+  publishManagedCourse,
+  removeStudentFromCourse,
+  requestCourseEnrollment as createEnrollmentRequest,
+  saveCourseCategory,
+  saveManagedCourse,
+  updateCourseTeacher,
+  type CourseChoice,
+  type CourseTeacherChoice,
+} from '../services/courseCatalogService'
 
 interface NavItem {
   id: string
@@ -69,15 +94,6 @@ interface NavItem {
 }
 
 type Row = Record<string, unknown>
-type Category = { id: string; name: string }
-type CourseChoice = {
-  id: string
-  title: string
-  category_id: string
-  status: string
-  teacher_id: string | null
-}
-type TeacherChoice = { id: string; full_name: string; email: string; unique_code: string | null }
 type Metric = { label: string; value: number | null; icon: LucideIcon; tone: string }
 
 const navigation: Record<PortalRole, NavItem[]> = {
@@ -501,9 +517,10 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
   const [logoutConfirmationOpen, setLogoutConfirmationOpen] = useState(false)
   const [loggingOut, setLoggingOut] = useState(false)
   const [rows, setRows] = useState<Row[]>([])
-  const [categories, setCategories] = useState<Category[]>([])
+  const [courseCatalogItems, setCourseCatalogItems] = useState<CourseCatalogItem[]>([])
+  const [categories, setCategories] = useState<CourseCategoryOption[]>([])
   const [courses, setCourses] = useState<CourseChoice[]>([])
-  const [teachers, setTeachers] = useState<TeacherChoice[]>([])
+  const [teachers, setTeachers] = useState<CourseTeacherChoice[]>([])
   const [metrics, setMetrics] = useState<Metric[]>([])
   const [selectedCategory, setSelectedCategory] = useState('all')
   const [selectedCourse, setSelectedCourse] = useState('all')
@@ -511,6 +528,7 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
   const [recordSearch, setRecordSearch] = useState('')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [courseImageValidating, setCourseImageValidating] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [rejectionDrafts, setRejectionDrafts] = useState<Record<string, string>>({})
@@ -519,12 +537,7 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
   const [managedUserName, setManagedUserName] = useState('')
   const [managedUserEmail, setManagedUserEmail] = useState('')
   const [managedUserPassword, setManagedUserPassword] = useState('')
-  const [courseTitle, setCourseTitle] = useState('')
-  const [courseDescription, setCourseDescription] = useState('')
-  const [courseCategory, setCourseCategory] = useState('')
-  const [courseDurationHours, setCourseDurationHours] = useState('')
-  const [courseStatus, setCourseStatus] = useState<'draft' | 'published' | 'archived'>('draft')
-  const [courseEditTarget, setCourseEditTarget] = useState<Row | null>(null)
+  const [courseEditTarget, setCourseEditTarget] = useState<CourseCatalogItem | null>(null)
   const [newCategoryName, setNewCategoryName] = useState('')
   const [enrollmentStatus, setEnrollmentStatus] = useState<Record<string, string>>({})
   const [userDeleteTarget, setUserDeleteTarget] = useState<Row | null>(null)
@@ -612,49 +625,26 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
         : courses.filter((course) => course.category_id === selectedCategory),
     [courses, selectedCategory],
   )
+  const filteredCatalogCourseItems = useMemo(() => {
+    const query = role === 'admin' ? recordSearch.trim().toLocaleLowerCase() : ''
+    return courseCatalogItems.filter((course) => {
+      const searchMatches = !query || [
+        course.title,
+        course.shortDescription,
+        course.description,
+        course.categoryName,
+        course.teacherName,
+        course.teacherUniqueCode,
+      ].some((value) => typeof value === 'string' && value.toLocaleLowerCase().includes(query))
+      return searchMatches
+    })
+  }, [courseCatalogItems, recordSearch, role])
 
   const loadScopeOptions = useCallback(async () => {
     if (!supabase) return
-    const [categoryResult, courseResult, teacherResult] = await Promise.all([
-      supabase.from('course_categories').select('id, name').order('name'),
-      supabase
-        .from('courses')
-        .select('id, title, category_id, status, teacher_id')
-        .order('title'),
-      profile.role === 'admin'
-        ? supabase
-            .from('profiles')
-            .select('id, full_name, email, unique_code')
-            .eq('role', 'teacher')
-            .eq('approval_status', 'approved')
-            .order('full_name')
-        : Promise.resolve({ data: [], error: null }),
-    ])
-
-    if (categoryResult.error) throw categoryResult.error
-    if (courseResult.error) throw courseResult.error
-    if (teacherResult.error) throw teacherResult.error
-
-    const nextCategories = rowsFrom(categoryResult.data).flatMap((row) =>
-        typeof row.id === 'string' && typeof row.name === 'string'
-          ? [{ id: row.id, name: row.name }]
-          : [],
-      )
-    const nextCourses = rowsFrom(courseResult.data).flatMap((row) =>
-        typeof row.id === 'string' &&
-        typeof row.title === 'string' &&
-        typeof row.category_id === 'string' &&
-        typeof row.status === 'string' &&
-        (typeof row.teacher_id === 'string' || row.teacher_id === null)
-          ? [{
-              id: row.id,
-              title: row.title,
-              category_id: row.category_id,
-              status: row.status,
-              teacher_id: row.teacher_id,
-            }]
-          : [],
-      )
+    const options = await loadCourseManagementOptions(profile.role)
+    const nextCategories = options.categories
+    const nextCourses = options.courses
     setCategories((previous) =>
       previous.length === nextCategories.length &&
       previous.every((item, index) =>
@@ -679,21 +669,7 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
         ? previous
         : nextCourses,
     )
-    setTeachers(
-      rowsFrom(teacherResult.data).flatMap((row) =>
-        typeof row.id === 'string' &&
-        typeof row.full_name === 'string' &&
-        typeof row.email === 'string' &&
-        (typeof row.unique_code === 'string' || row.unique_code === null)
-          ? [{
-              id: row.id,
-              full_name: row.full_name,
-              email: row.email,
-              unique_code: row.unique_code,
-            }]
-          : [],
-      ),
-    )
+    setTeachers(options.teachers)
   }, [profile.role])
 
   const loadMetrics = useCallback(async (currentProfile: UserProfile) => {
@@ -791,6 +767,7 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
   const loadSectionRows = useCallback(async () => {
     if (!supabase) return
     setRows([])
+    setCourseCatalogItems([])
     if (role === 'admin' && isAdminOperationsSection(section)) return
     if (
       isLearningWorkflowSection(role, section)
@@ -807,60 +784,15 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
         .eq('role', section === 'students' ? 'student' : 'teacher')
         .order('created_at', { ascending: false })
     } else if (section === 'courses' || section === 'my-courses' || section === 'course-catalog') {
-      if (role === 'teacher') {
-        result = await supabase
-          .from('courses')
-          .select('id, title, status, duration_hours, category_id, teacher_id, category:course_categories(name)')
-          .eq('teacher_id', profile.id)
-          .order('title')
-      } else if (role === 'student') {
-        const mine = await supabase
-          .from('enrollments')
-          .select('course_id, status')
-          .eq('student_id', profile.id)
-        if (mine.error) throw mine.error
-        const myEnrollments = rowsFrom(mine.data)
-        const statusByCourse = Object.fromEntries(
-          myEnrollments.flatMap((enrollment) =>
-            typeof enrollment.course_id === 'string' && typeof enrollment.status === 'string'
-              ? [[enrollment.course_id, enrollment.status]]
-              : [],
-          ),
-        )
-        setEnrollmentStatus(statusByCourse)
-        if (section === 'my-courses') {
-          const approvedCourseIds = myEnrollments
-            .filter((enrollment) => enrollment.status === 'approved')
-            .flatMap((enrollment) =>
-              typeof enrollment.course_id === 'string' ? [enrollment.course_id] : [],
-            )
-          if (!approvedCourseIds.length) {
-            setRows([])
-            return
-          }
-          const enrolled = await supabase
-            .from('courses')
-            .select('id, title, status, duration_hours, category_id, teacher_id, category:course_categories(name)')
-            .in('id', approvedCourseIds)
-            .order('title')
-          if (enrolled.error) throw enrolled.error
-          setRows(rowsFrom(enrolled.data))
-          return
-        }
-        const available = await supabase
-          .from('courses')
-          .select('id, title, status, duration_hours, category_id, teacher_id, category:course_categories(name)')
-          .eq('status', 'published')
-          .order('title')
-        if (available.error) throw available.error
-        setRows(rowsFrom(available.data))
-        return
-      } else {
-        result = await supabase
-          .from('courses')
-          .select('id, title, slug, description, thumbnail_path, status, duration_hours, category_id, teacher_id, category:course_categories(name), teacher:profiles!courses_teacher_id_fkey(full_name,unique_code)')
-          .order('created_at', { ascending: false })
-      }
+      const loadedCourses = await loadPortalCourseRows({
+        role,
+        profileId: profile.id,
+        section,
+      })
+      setEnrollmentStatus(loadedCourses.enrollmentStatus)
+      setCourseCatalogItems(parseCourseCatalogItems(loadedCourses.rows))
+      setRows(loadedCourses.rows)
+      return
     } else if (section === 'enrollments') {
       result = await supabase
         .from('enrollments')
@@ -1226,17 +1158,15 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
     if (!supabase) return
     setSaving(true)
     setError('')
-    const { error: publishError } = await supabase
-      .from('courses')
-      .update({ status: 'published' })
-      .eq('id', courseId)
-    setSaving(false)
-    if (publishError) {
-      setError(publishError.message)
-      return
+    try {
+      await publishManagedCourse(courseId)
+      setNotice('Course published.')
+      await refresh()
+    } catch (publishError) {
+      setError(courseErrorMessage(publishError))
+    } finally {
+      setSaving(false)
     }
-    setNotice('Course published.')
-    await refresh()
   }
 
   async function handleEnrollment(enrollmentId: string, status: 'approved' | 'rejected') {
@@ -1260,145 +1190,91 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
     if (!supabase) return
     setSaving(true)
     setError('')
-    const { error: requestError } = await supabase
-      .from('enrollments')
-      .insert({ course_id: courseId, student_id: profile.id, status: 'pending' })
-    setSaving(false)
-    if (requestError) {
-      setError(
-        requestError.code === '23505'
-          ? 'You have already requested or joined this course.'
-          : requestError.message,
-      )
-      return
+    try {
+      await createEnrollmentRequest(courseId, profile.id)
+      setNotice('Enrollment request sent for administrator review.')
+      setEnrollmentStatus((previous) => ({ ...previous, [courseId]: 'pending' }))
+    } catch (requestError) {
+      setError(courseErrorMessage(requestError))
+    } finally {
+      setSaving(false)
     }
-    setNotice('Enrollment request sent for administrator review.')
-    setEnrollmentStatus((previous) => ({ ...previous, [courseId]: 'pending' }))
   }
 
-  async function saveCourse(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!supabase || !courseCategory) {
-      setError('Choose a course category first.')
-      return
-    }
-    const slug = courseTitle
-      .trim()
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/(^-|-$)/g, '')
-    if (!slug) {
-      setError('Enter a valid course title.')
-      return
-    }
-    const durationHours = courseDurationHours.trim() ? Number(courseDurationHours) : null
-    if (
-      durationHours !== null &&
-      (!Number.isFinite(durationHours) || durationHours < 0)
-    ) {
-      setError('Course duration must be a non-negative number.')
-      return
-    }
+  async function saveCourse(values: CourseEditorValues) {
     setSaving(true)
     setError('')
-    const values = {
-      title: courseTitle.trim(),
-      slug,
-      description: courseDescription.trim(),
-      category_id: courseCategory,
-      duration_hours: durationHours,
-      status: courseEditTarget ? courseStatus : 'draft',
-    }
-    let saveError: { code?: string; message: string } | null = null
-    if (courseEditTarget && typeof courseEditTarget.id === 'string') {
-      const result = await supabase
-        .from('courses')
-        .update(values)
-        .eq('id', courseEditTarget.id)
-        .select('id')
-        .maybeSingle()
-      saveError = result.error
-      if (!result.error && !result.data) {
-        saveError = { message: 'The course could not be found or updated.' }
+    try {
+      const result = await saveManagedCourse({
+        ...values,
+        courseId: courseEditTarget?.id,
+        createdBy: profile.id,
+        previousThumbnailPath: courseEditTarget?.thumbnailPath ?? null,
+      })
+      const wasEditing = courseEditTarget !== null
+      setCourseFormOpen(false)
+      setCourseEditTarget(null)
+      setError('')
+      setNotice(wasEditing ? 'Course updated.' : 'Course created as a draft.')
+
+      const saveWarnings = result.thumbnailCleanupWarning
+        ? [result.thumbnailCleanupWarning]
+        : []
+      if (values.announceStudents && !wasEditing) {
+        try {
+          await publishCourseAwareness({
+            courseTitle: values.title,
+            shortDescription: values.shortDescription,
+            startDate: values.startDate,
+            endDate: values.endDate,
+            durationMonths: values.durationMonths,
+            adminId: profile.id,
+          })
+        } catch (announcementError) {
+          saveWarnings.push(`Course saved, but the awareness announcement could not be published: ${courseErrorMessage(announcementError)}`)
+        }
       }
-    } else {
-      const result = await supabase
-        .from('courses')
-        .insert({ ...values, created_by: profile.id })
-      saveError = result.error
+      await refresh()
+      if (saveWarnings.length) {
+        setError((previous) =>
+          [previous, ...saveWarnings].filter(Boolean).join(' '),
+        )
+      }
+    } catch (saveError) {
+      setError(courseErrorMessage(saveError))
+    } finally {
+      setSaving(false)
     }
-    setSaving(false)
-    if (saveError) {
-      setError(saveError.code === '23505'
-        ? 'A course with this title already exists.'
-        : saveError.message)
-      return
-    }
-    setNotice(courseEditTarget ? 'Course updated.' : 'Course created as a draft.')
-    closeCourseForm()
-    await refresh()
   }
 
   function closeCourseForm() {
     if (saving) return
     setCourseFormOpen(false)
     setCourseEditTarget(null)
-    setCourseTitle('')
-    setCourseDescription('')
-    setCourseCategory('')
-    setCourseDurationHours('')
-    setCourseStatus('draft')
     setError('')
   }
 
-  function editCourse(row: Row) {
-    if (
-      typeof row.id !== 'string'
-      || typeof row.title !== 'string'
-      || typeof row.category_id !== 'string'
-    ) {
-      setError('This course record is incomplete and cannot be edited.')
-      return
-    }
+  function editCourse(course: CourseCatalogItem) {
     setError('')
-    setCourseEditTarget(row)
-    setCourseTitle(row.title)
-    setCourseDescription(typeof row.description === 'string' ? row.description : '')
-    setCourseCategory(row.category_id)
-    setCourseDurationHours(
-      typeof row.duration_hours === 'number' ? String(row.duration_hours) : '',
-    )
-    setCourseStatus(
-      row.status === 'published' || row.status === 'archived' ? row.status : 'draft',
-    )
+    setCourseEditTarget(course)
     setCourseFormOpen(true)
   }
 
   async function createCategory(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!supabase) return
-    const slug = newCategoryName
-      .trim()
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/(^-|-$)/g, '')
-    if (!slug) {
-      setError('Enter a valid category name.')
-      return
-    }
     setSaving(true)
     setError('')
-    const { error: insertError } = await supabase
-      .from('course_categories')
-      .insert({ name: newCategoryName.trim(), slug })
-    setSaving(false)
-    if (insertError) {
-      setError(insertError.code === '23505' ? 'That category already exists.' : insertError.message)
-      return
+    try {
+      await saveCourseCategory(newCategoryName)
+      setNotice('Course category added.')
+      setNewCategoryName('')
+      await refresh()
+    } catch (insertError) {
+      setError(courseErrorMessage(insertError))
+    } finally {
+      setSaving(false)
     }
-    setNotice('Course category added.')
-    setNewCategoryName('')
-    await refresh()
   }
 
   async function handleLogout() {
@@ -1828,18 +1704,31 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
               <div className="panel-heading">
                 <div>
                   <h2>Course catalog</h2>
-                  <p>Manage a category-driven course catalog.</p>
+                  <p>Build the catalog, manage teacher assignments, and control student access independently.</p>
                 </div>
-                <button
-                  className="dashboard-primary-button"
-                  onClick={() => {
-                    setError('')
-                    setCourseFormOpen(true)
-                  }}
-                  type="button"
-                >
-                  <Plus size={16} /> Add course
-                </button>
+                <div className="panel-heading-actions">
+                  <label className="account-search">
+                    <Search aria-hidden="true" size={16} />
+                    <input
+                      aria-label="Search courses by title, category, teacher, or teacher unique ID"
+                      onChange={(event) => setRecordSearch(event.target.value)}
+                      placeholder="Search courses or teacher ID"
+                      type="search"
+                      value={recordSearch}
+                    />
+                  </label>
+                  <button
+                    className="dashboard-primary-button"
+                    onClick={() => {
+                      setError('')
+                      setCourseEditTarget(null)
+                      setCourseFormOpen(true)
+                    }}
+                    type="button"
+                  >
+                    <Plus size={16} /> Add course
+                  </button>
+                </div>
               </div>
               <div className="course-management-tools">
                 <TeacherAssignmentManager
@@ -1847,63 +1736,116 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
                   teachers={teachers}
                   onChanged={() => void refresh()}
                 />
-              <form className="inline-category-form" onSubmit={createCategory}>
-                <div className="course-tool-heading">
-                  <strong>Course categories</strong>
-                  <span>Add categories as your training catalog grows.</span>
-                </div>
-                <input
-                  id="newCategory"
-                  aria-label="New course category"
-                  maxLength={80}
-                  onChange={(event) => setNewCategoryName(event.target.value)}
-                  placeholder="e.g. Web Development"
-                  value={newCategoryName}
-                />
-                <button className="small-action" disabled={saving} type="submit">
-                  <Plus size={15} /> Add category
-                </button>
-              </form>
+                <form className="inline-category-form" onSubmit={createCategory}>
+                  <div className="course-tool-heading">
+                    <strong>Course categories</strong>
+                    <span>Add categories as your training catalog grows.</span>
+                  </div>
+                  <input
+                    id="newCategory"
+                    aria-label="New course category"
+                    maxLength={80}
+                    onChange={(event) => setNewCategoryName(event.target.value)}
+                    placeholder="e.g. Web Development"
+                    value={newCategoryName}
+                  />
+                  <button className="small-action" disabled={saving} type="submit">
+                    <Plus size={15} /> Add category
+                  </button>
+                </form>
               </div>
               <CourseEnrollmentManager
                 adminId={profile.id}
                 courses={courses}
                 onChanged={() => void refresh(false)}
               />
-              {renderTable(
-                rows,
-                tableColumns,
-                loading,
-                sectionEmptyState(role, section),
-                activeItem.icon,
-                (row) => (
-                  <button
-                    aria-label={`Edit ${displayCell(row.title)}`}
-                    className="small-action"
-                    onClick={() => editCourse(row)}
-                    type="button"
-                  >
-                    <Pencil size={14} /> Edit
-                  </button>
-                ),
+              {loading ? (
+                <div className="table-loading" role="status">
+                  <span className="loading-spinner" /> Loading course catalog…
+                </div>
+              ) : courseCatalogItems.length === 0 ? (
+                <div className="empty-state">
+                  <BookOpen size={25} />
+                  <strong>No courses yet</strong>
+                  <span>Create a course draft to begin building the catalog.</span>
+                </div>
+              ) : filteredCatalogCourseItems.length === 0 ? (
+                <div className="empty-state">
+                  <Search size={25} />
+                  <strong>No matching courses</strong>
+                  <span>Try another course title, category, teacher name, or unique ID.</span>
+                </div>
+              ) : (
+                <div className="course-card-grid">
+                  {filteredCatalogCourseItems.map((course) => (
+                    <div className="course-admin-card-wrap" key={course.id}>
+                      <CourseCatalogCard
+                        action={{
+                          label: 'Edit course',
+                          onClick: () => editCourse(course),
+                          variant: 'text',
+                        }}
+                        course={course}
+                        statusLabel={course.status}
+                        statusTone={course.status}
+                      />
+                      <span className="course-admin-instructor">
+                        Instructor: {course.teacherName
+                          ? `${course.teacherName}${course.teacherUniqueCode ? ` · ${course.teacherUniqueCode}` : ''}`
+                          : 'Unassigned'}
+                      </span>
+                      {course.status === 'draft' && (
+                        <button
+                          className="small-action small-action-approve"
+                          disabled={saving}
+                          onClick={() => void publishCourse(course.id)}
+                          type="button"
+                        >
+                          <Check size={15} /> Publish course
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
               )}
-              {!loading && rows.some((row) => row.status === 'draft') && (
-                <div className="approval-row-list">
-                  {rows.filter((row) => row.status === 'draft').map((row) => (
-                    <article className="approval-request-card" key={String(row.id)}>
-                      <div className="approval-request-copy">
-                        <strong>{displayCell(row.title)}</strong>
-                        <span>Draft · {displayCell(row.category)}</span>
-                      </div>
-                      <button
-                        className="small-action small-action-approve"
-                        disabled={saving}
-                        onClick={() => void publishCourse(String(row.id))}
-                        type="button"
-                      >
-                        <Check size={15} /> Publish course
-                      </button>
-                    </article>
+            </section>
+          )}
+
+          {section === 'my-courses' && role === 'teacher' && (
+            <section className="data-panel">
+              <div className="panel-heading">
+                <div>
+                  <h2>Assigned courses</h2>
+                  <p>Only courses assigned to your approved teacher account are shown here.</p>
+                </div>
+              </div>
+              {loading ? (
+                <div className="table-loading" role="status">
+                  <span className="loading-spinner" /> Loading assigned courses…
+                </div>
+              ) : courseCatalogItems.length === 0 ? (
+                <div className="empty-state">
+                  <BookOpen size={25} />
+                  <strong>No courses assigned</strong>
+                  <span>Ask an administrator to assign a course to your account.</span>
+                </div>
+              ) : (
+                <div className="course-card-grid">
+                  {courseCatalogItems.map((course) => (
+                    <CourseCatalogCard
+                      action={{
+                        label: 'Manage course',
+                        onClick: () => {
+                          setSelectedCategory(course.categoryId)
+                          setSelectedCourse(course.id)
+                          navigate(`${dashboardBase}/video-lectures`)
+                        },
+                      }}
+                      course={course}
+                      key={course.id}
+                      statusLabel={`Assigned · ${course.status}`}
+                      statusTone={course.status}
+                    />
                   ))}
                 </div>
               )}
@@ -1920,24 +1862,20 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
                   <strong>No enrolled courses yet</strong>
                   <span>Approved course enrollments will appear here. Browse the Course Catalog to request access.</span>
                 </div>
-              ) : rows.map((row) => (
-                <article className="course-learner-card" key={String(row.id)}>
-                  <span className="course-learner-icon"><BookOpenCheck size={20} /></span>
-                  <span className="course-category-label">{displayCell(row.category)}</span>
-                  <h2>{displayCell(row.title)}</h2>
-                  <span className="status-pill status-approved">Enrolled</span>
-                  <button
-                    className="dashboard-text-link"
-                    onClick={() => {
-                      setSelectedCategory(String(row.category_id))
-                      setSelectedCourse(String(row.id))
+              ) : courseCatalogItems.map((course) => (
+                <CourseCatalogCard
+                  action={{
+                    label: 'Open course',
+                    onClick: () => {
+                      setSelectedCategory(course.categoryId)
+                      setSelectedCourse(course.id)
                       navigate(`${dashboardBase}/coding-classroom`)
-                    }}
-                    type="button"
-                  >
-                    Open course <ArrowRight size={15} />
-                  </button>
-                </article>
+                    },
+                  }}
+                  course={course}
+                  key={course.id}
+                  statusLabel="Enrolled"
+                />
               ))}
             </section>
           )}
@@ -1952,40 +1890,40 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
                   <strong>No published courses yet</strong>
                   <span>Published courses will appear here when they are available to students.</span>
                 </div>
-              ) : rows.map((row) => {
-                const courseId = String(row.id)
+              ) : courseCatalogItems.map((course) => {
+                const courseId = course.id
                 const status = enrollmentStatus[courseId]
+                const action = status === 'approved'
+                  ? {
+                      label: 'Open course',
+                      onClick: () => {
+                        setSelectedCategory(course.categoryId)
+                        setSelectedCourse(courseId)
+                        navigate(`${dashboardBase}/coding-classroom`)
+                      },
+                    }
+                  : !status
+                    ? {
+                        label: 'Request enrollment',
+                        disabled: saving,
+                        onClick: () => void requestEnrollment(courseId),
+                      }
+                    : undefined
+                const label = status === 'approved'
+                  ? 'Enrolled'
+                  : status === 'pending'
+                    ? 'Request pending'
+                    : status === 'rejected'
+                      ? 'Request declined'
+                      : 'Available to enroll'
                 return (
-                  <article className="course-learner-card" key={courseId}>
-                    <span className="course-learner-icon"><BookOpenCheck size={20} /></span>
-                    <span className="course-category-label">{displayCell(row.category)}</span>
-                    <h2>{displayCell(row.title)}</h2>
-                    <span className={`status-pill status-${status || 'available'}`}>
-                      {status || 'Available to enroll'}
-                    </span>
-                    {status === 'approved' ? (
-                      <button
-                        className="dashboard-text-link"
-                        onClick={() => {
-                          setSelectedCategory(String(row.category_id))
-                          setSelectedCourse(courseId)
-                          navigate(`${dashboardBase}/coding-classroom`)
-                        }}
-                        type="button"
-                      >
-                        Open course <ArrowRight size={15} />
-                      </button>
-                    ) : !status ? (
-                      <button
-                        className="dashboard-primary-button"
-                        disabled={saving}
-                        onClick={() => void requestEnrollment(courseId)}
-                        type="button"
-                      >
-                        Request enrollment <ArrowRight size={15} />
-                      </button>
-                    ) : null}
-                  </article>
+                  <CourseCatalogCard
+                    action={action}
+                    course={course}
+                    key={courseId}
+                    statusLabel={label}
+                    statusTone={status || 'available'}
+                  />
                 )
               })}
             </section>
@@ -2100,6 +2038,7 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
             !(section === 'certificates') &&
             !((section === 'students' || section === 'teachers') && role === 'admin') &&
             !(section === 'courses' && role === 'admin') &&
+            !(section === 'my-courses' && role === 'teacher') &&
             !(section === 'my-courses' && role === 'student') &&
             !(section === 'course-catalog' && role === 'student') &&
             !(section === 'enrollments' && role === 'admin') && (
@@ -2436,89 +2375,22 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
       )}
       {courseFormOpen && section === 'courses' && (
         <DashboardModal
-          closeDisabled={saving}
+          closeDisabled={saving || courseImageValidating}
           description={courseEditTarget
-            ? 'Update the course catalog details and visibility without changing its enrollments or learning records.'
+            ? 'Update the catalog content, course dates, image, and visibility without changing enrollments or learning records.'
             : 'Add a course to the catalog. New courses are saved as drafts until you publish them.'}
           onClose={closeCourseForm}
           title={courseEditTarget ? 'Edit course' : 'Create a course'}
         >
-          <form className="dashboard-form dashboard-modal-form" onSubmit={saveCourse}>
-            {error && <div className="dashboard-alert dashboard-alert-error modal-form-error" role="alert">{error}</div>}
-            <label className="dashboard-form-wide">
-              Course title
-              <input
-                autoFocus
-                maxLength={160}
-                onChange={(event) => setCourseTitle(event.target.value)}
-                required
-                value={courseTitle}
-              />
-            </label>
-            <label className="dashboard-form-wide">
-              Category
-              <select
-                onChange={(event) => setCourseCategory(event.target.value)}
-                required
-                value={courseCategory}
-              >
-                <option value="">Choose a category</option>
-                {categories.map((category) => (
-                  <option key={category.id} value={category.id}>{category.name}</option>
-                ))}
-              </select>
-            </label>
-            <label className="dashboard-form-wide">
-              Description
-              <textarea
-                onChange={(event) => setCourseDescription(event.target.value)}
-                rows={4}
-                value={courseDescription}
-              />
-            </label>
-            <label className="dashboard-form-wide">
-              Duration (hours)
-              <input
-                min="0"
-                onChange={(event) => setCourseDurationHours(event.target.value)}
-                step="0.5"
-                type="number"
-                value={courseDurationHours}
-              />
-            </label>
-            {courseEditTarget && (
-              <label className="dashboard-form-wide">
-                Course status
-                <select
-                  onChange={(event) =>
-                    setCourseStatus(event.target.value as typeof courseStatus)
-                  }
-                  value={courseStatus}
-                >
-                  <option value="draft">Draft</option>
-                  <option value="published">Published</option>
-                  <option value="archived">Archived</option>
-                </select>
-              </label>
-            )}
-            <div className="dashboard-form-actions">
-              <button className="dashboard-secondary-button" disabled={saving} onClick={closeCourseForm} type="button">
-                Cancel
-              </button>
-              <button className="dashboard-primary-button" disabled={saving || categories.length === 0} type="submit">
-                {saving
-                  ? 'Saving…'
-                  : courseEditTarget
-                    ? 'Save course'
-                    : 'Create draft course'}
-              </button>
-            </div>
-            {categories.length === 0 && (
-              <p className="dashboard-form-note">
-                Add a course category in Course tools before creating a course.
-              </p>
-            )}
-          </form>
+          <CourseEditorForm
+            categories={categories}
+            course={courseEditTarget}
+            error={error}
+            onCancel={closeCourseForm}
+            onValidationStateChange={setCourseImageValidating}
+            onSubmit={(values) => void saveCourse(values)}
+            saving={saving}
+          />
         </DashboardModal>
       )}
       {userDeleteTarget && (
@@ -2733,7 +2605,7 @@ function TeacherAssignmentManager({
   onChanged,
 }: {
   courses: CourseChoice[]
-  teachers: TeacherChoice[]
+  teachers: CourseTeacherChoice[]
   onChanged: () => void
 }) {
   const [courseId, setCourseId] = useState('')
@@ -2747,56 +2619,40 @@ function TeacherAssignmentManager({
 
   async function assign(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!supabase || !courseId || !teacherId) {
+    if (!courseId || !teacherId) {
       setError('Choose a course and an approved teacher.')
       return
     }
     setSaving(true)
     setError('')
     setNotice('')
-    const { data, error: updateError } = await supabase
-      .from('courses')
-      .update({ teacher_id: teacherId })
-      .eq('id', courseId)
-      .select('id')
-      .maybeSingle()
-    setSaving(false)
-    if (updateError) {
-      setError(updateError.message)
-      return
+    try {
+      await updateCourseTeacher(courseId, teacherId)
+      setNotice('Course teacher assignment updated.')
+      onChanged()
+    } catch (updateError) {
+      setError(courseErrorMessage(updateError))
+    } finally {
+      setSaving(false)
     }
-    if (!data) {
-      setError('The course could not be updated.')
-      return
-    }
-    setNotice('Course teacher assignment updated.')
-    onChanged()
   }
 
   async function unassign() {
-    if (!supabase || !courseId) return
+    if (!courseId) return
     setSaving(true)
     setError('')
     setNotice('')
-    const { data, error: updateError } = await supabase
-      .from('courses')
-      .update({ teacher_id: null })
-      .eq('id', courseId)
-      .select('id')
-      .maybeSingle()
-    setSaving(false)
-    if (updateError) {
-      setError(updateError.message)
-      return
+    try {
+      await updateCourseTeacher(courseId, null)
+      setConfirmUnassign(false)
+      setTeacherId('')
+      setNotice('Course teacher unassigned.')
+      onChanged()
+    } catch (updateError) {
+      setError(courseErrorMessage(updateError))
+    } finally {
+      setSaving(false)
     }
-    if (!data) {
-      setError('The course could not be updated.')
-      return
-    }
-    setConfirmUnassign(false)
-    setTeacherId('')
-    setNotice('Course teacher unassigned.')
-    onChanged()
   }
 
   return (
@@ -2912,6 +2768,7 @@ function CourseEnrollmentManager({
   const [studentId, setStudentId] = useState('')
   const [students, setStudents] = useState<StudentChoice[]>([])
   const [enrolled, setEnrolled] = useState<Row[]>([])
+  const [existingEnrollmentStudentIds, setExistingEnrollmentStudentIds] = useState<string[]>([])
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -2922,45 +2779,42 @@ function CourseEnrollmentManager({
   useEffect(() => {
     let active = true
     async function load() {
-      if (!supabase || !courseId) {
+      if (!courseId) {
         setStudents([])
         setEnrolled([])
+        setExistingEnrollmentStudentIds([])
+        setLoading(false)
         return
       }
       setLoading(true)
       setError('')
-      const [studentResult, enrollmentResult] = await Promise.all([
-        supabase
-          .from('profiles')
-          .select('id, full_name, email, unique_code')
-          .eq('role', 'student')
-          .eq('approval_status', 'approved')
-          .order('full_name'),
-        supabase
-          .from('enrollments')
-          .select('id, student_id, status, student:profiles!enrollments_student_id_fkey(full_name,email,unique_code)')
-          .eq('course_id', courseId)
-          .eq('status', 'approved'),
-      ])
-      if (!active) return
-      if (studentResult.error) setError(studentResult.error.message)
-      if (enrollmentResult.error) setError(enrollmentResult.error.message)
-      const nextStudents = rowsFrom(studentResult.data).flatMap((row) =>
-        typeof row.id === 'string' &&
-        typeof row.full_name === 'string' &&
-        typeof row.email === 'string' &&
-        (typeof row.unique_code === 'string' || row.unique_code === null)
-          ? [{
-              id: row.id,
-              full_name: row.full_name,
-              email: row.email,
-              unique_code: row.unique_code,
-            }]
-          : [],
-      )
-      setStudents(nextStudents)
-      setEnrolled(rowsFrom(enrollmentResult.data))
-      setLoading(false)
+      setStudents([])
+      setEnrolled([])
+      setExistingEnrollmentStudentIds([])
+      try {
+        const result = await loadCourseStudentManagementRows(courseId)
+        if (!active) return
+        const nextStudents = result.students.flatMap((row) =>
+          typeof row.id === 'string' &&
+          typeof row.full_name === 'string' &&
+          typeof row.email === 'string' &&
+          (typeof row.unique_code === 'string' || row.unique_code === null)
+            ? [{
+                id: row.id,
+                full_name: row.full_name,
+                email: row.email,
+                unique_code: row.unique_code,
+              }]
+            : [],
+        )
+        setStudents(nextStudents)
+        setEnrolled(result.enrolled)
+        setExistingEnrollmentStudentIds(result.existingEnrollmentStudentIds)
+      } catch (loadError) {
+        if (active) setError(courseErrorMessage(loadError))
+      } finally {
+        if (active) setLoading(false)
+      }
     }
     void load()
     return () => {
@@ -2970,60 +2824,46 @@ function CourseEnrollmentManager({
 
   async function add(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!supabase || !courseId || !studentId) {
+    if (!courseId || !studentId) {
       setError('Choose a course and approved student.')
       return
     }
     setSaving(true)
     setError('')
     setNotice('')
-    const { error: insertError } = await supabase
-      .from('enrollments')
-      .insert({
-        course_id: courseId,
-        student_id: studentId,
-        status: 'approved',
-        reviewed_by: adminId,
-        reviewed_at: new Date().toISOString(),
-      })
-    setSaving(false)
-    if (insertError) {
-      setError(insertError.code === '23505'
-        ? 'This student is already enrolled in the course.'
-        : insertError.message)
-      return
+    try {
+      await addApprovedStudentToCourse({ courseId, studentId, adminId })
+      setStudentId('')
+      setNotice('Student added to the course.')
+      setLoadVersion((previous) => previous + 1)
+      onChanged()
+    } catch (insertError) {
+      setError(courseErrorMessage(insertError))
+    } finally {
+      setSaving(false)
     }
-    setStudentId('')
-    setNotice('Student added to the course.')
-    setCourseId(courseId)
-    onChanged()
-    setLoadVersion((previous) => previous + 1)
   }
 
   async function remove() {
-    if (!supabase || !removeTarget || typeof removeTarget.id !== 'string') return
+    if (!removeTarget || typeof removeTarget.id !== 'string') return
     setSaving(true)
     setError('')
     setNotice('')
-    const { error: deleteError } = await supabase
-      .from('enrollments')
-      .delete()
-      .eq('id', removeTarget.id)
-    setSaving(false)
-    if (deleteError) {
-      setError(deleteError.message)
-      return
+    try {
+      await removeStudentFromCourse(removeTarget.id)
+      setRemoveTarget(null)
+      setNotice('Student removed from the course.')
+      setLoadVersion((previous) => previous + 1)
+      onChanged()
+    } catch (deleteError) {
+      setError(courseErrorMessage(deleteError))
+    } finally {
+      setSaving(false)
     }
-    setRemoveTarget(null)
-    setNotice('Student removed from the course.')
-    onChanged()
-    setLoadVersion((previous) => previous + 1)
   }
 
-  const enrolledIds = new Set(enrolled.flatMap((row) =>
-    typeof row.student_id === 'string' ? [row.student_id] : [],
-  ))
-  const availableStudents = students.filter((student) => !enrolledIds.has(student.id))
+  const existingEnrollmentIds = new Set(existingEnrollmentStudentIds)
+  const availableStudents = students.filter((student) => !existingEnrollmentIds.has(student.id))
 
   return (
     <>
@@ -3085,7 +2925,11 @@ function CourseEnrollmentManager({
               <article key={String(row.id)}>
                 <div>
                   <strong>{displayCell(row.student)}</strong>
-                  <span>{typeof row.student_id === 'string' ? row.student_id : ''}</span>
+                  <span>
+                    {isRow(row.student) && typeof row.student.email === 'string'
+                      ? row.student.email
+                      : 'Approved enrollment'}
+                  </span>
                 </div>
                 <button
                   className="small-action small-action-reject"
