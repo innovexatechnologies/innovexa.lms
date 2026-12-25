@@ -155,12 +155,7 @@ function AuthPage() {
         if (signupError) throw signupError
 
         if (data.session) {
-          const createdProfile = await refreshProfile(data.session)
-          if (!createdProfile) {
-            throw new Error(
-              'Your account was created, but its profile is not ready yet. Sign in again shortly.',
-            )
-          }
+          await refreshProfile(data.session)
           navigate('/approval', { replace: true })
           return
         }
@@ -181,13 +176,10 @@ function AuthPage() {
         }
         if (signinError) throw signinError
 
-        const signedInProfile = await refreshProfile(data.session)
-        if (!signedInProfile) {
+        const signedInProfile = await refreshProfile(data.session).catch(async (profileError: unknown) => {
           await signOut()
-          throw new Error(
-            'Sign-in succeeded, but your account profile could not be loaded. Please contact the institute.',
-          )
-        }
+          throw profileError
+        })
         if (signedInProfile.role !== role) {
           await signOut()
           throw new Error(`This account does not belong to the ${details.name} portal.`)

@@ -13,7 +13,7 @@ export interface AuthContextValue {
   profile: UserProfile | null
   loading: boolean
   error: string | null
-  refreshProfile: (sessionOverride?: Session | null) => Promise<UserProfile | null>
+  refreshProfile: (sessionOverride?: Session | null) => Promise<UserProfile>
   signOut: () => Promise<void>
 }
 
@@ -23,12 +23,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(Boolean(supabase))
   const [error, setError] = useState<string | null>(supabaseConfigurationError)
 
-  const loadProfile = useCallback(async (currentSession: Session | null) => {
-    if (!currentSession || !supabase) {
+  const loadProfile = useCallback(async (
+    currentSession: Session | null,
+    throwOnFailure = false,
+  ) => {
+    const fail = (message: string) => {
       setProfile(null)
-      setError(supabaseConfigurationError)
+      setError(message)
       setLoading(false)
+      if (throwOnFailure) throw new Error(message)
       return null
+    }
+    if (!currentSession) {
+      return fail('No active sign-in session was found. Please sign in again.')
+    }
+    if (!supabase) {
+      return fail(supabaseConfigurationError ?? 'Supabase is not configured.')
     }
 
     const { data, error: queryError } = await supabase
@@ -38,19 +48,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .maybeSingle()
 
     if (queryError) {
-      setProfile(null)
-      setError(`Could not load your account profile: ${queryError.message}`)
-      setLoading(false)
-      return null
+      return fail(`Could not load your account profile: ${queryError.message}`)
     }
 
     if (!data) {
-      setProfile(null)
-      setError(
-        'Your account profile has not been created yet. Please contact the institute.',
+      return fail(
+        'No profile row was found for this account. The Auth-to-profile trigger may not have run when the account was created. Ask an administrator to provision the matching profile in Supabase.',
       )
-      setLoading(false)
-      return null
     }
 
     try {
@@ -60,14 +64,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setLoading(false)
       return nextProfile
     } catch (profileError) {
-      setProfile(null)
-      setError(
+      return fail(
         profileError instanceof Error
           ? profileError.message
           : 'Your profile could not be read.',
       )
-      setLoading(false)
-      return null
     }
   }, [])
 
@@ -121,8 +122,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [loadProfile])
 
   const refreshProfile = useCallback(
-    async (sessionOverride?: Session | null) =>
-      loadProfile(sessionOverride === undefined ? session : sessionOverride),
+    async (sessionOverride?: Session | null) => {
+      const nextProfile = await loadProfile(
+        sessionOverride === undefined ? session : sessionOverride,
+        true,
+      )
+      if (!nextProfile) throw new Error('Your account profile could not be loaded.')
+      return nextProfile
+    },
     [loadProfile, session],
   )
 

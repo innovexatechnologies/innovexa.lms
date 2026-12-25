@@ -364,6 +364,26 @@ as $$
   );
 $$;
 
+create or replace function public.is_approved_teacher_for_student_profile(p_student_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1
+    from public.enrollments e
+    join public.courses c on c.id = e.course_id
+    join public.profiles teacher on teacher.id = c.teacher_id
+    where e.student_id = p_student_id
+      and e.status = 'approved'::public.enrollment_status
+      and teacher.id = (select auth.uid())
+      and teacher.role = 'teacher'::public.user_role
+      and teacher.approval_status = 'approved'::public.approval_status
+  );
+$$;
+
 create table if not exists public.modules (
   id uuid primary key default gen_random_uuid(),
   course_id uuid not null references public.courses(id) on delete cascade,
@@ -1308,7 +1328,7 @@ returns table (
   course_title text,
   completion_date date,
   institute_name text,
-  status public.certificate_status
+  status text
 )
 language sql
 stable
@@ -1316,22 +1336,24 @@ security definer
 set search_path = ''
 as $$
   select
-    c.status = 'active'::public.certificate_status,
+    c.status::text in ('active', 'approved'),
     c.certificate_id,
     p.full_name,
     p.unique_code,
     co.title,
     c.completion_date,
     c.institute_name,
-    c.status
+    c.status::text
   from public.certificates c
   join public.profiles p on p.id = c.student_id
   join public.courses co on co.id = c.course_id
   where c.certificate_id = p_certificate_id;
 $$;
+revoke all on function public.verify_certificate(text) from public, anon, authenticated;
 
 -- Enable RLS on every application table.
 alter table public.profiles enable row level security;
+alter table public.profiles no force row level security;
 alter table public.course_categories enable row level security;
 alter table public.courses enable row level security;
 alter table public.enrollments enable row level security;
@@ -1360,13 +1382,8 @@ using (id = (select auth.uid()) or (select public.is_approved_admin()));
 drop policy if exists profiles_teacher_course_students on public.profiles;
 create policy profiles_teacher_course_students on public.profiles for select to authenticated
 using (
-  role = 'student'
-  and exists (
-    select 1 from public.enrollments e
-    where e.student_id = profiles.id
-      and e.status = 'approved'
-      and (select public.is_approved_teacher_for(e.course_id))
-  )
+  role = 'student'::public.user_role
+  and (select public.is_approved_teacher_for_student_profile(profiles.id))
 );
 drop policy if exists profiles_update_self_or_admin on public.profiles;
 create policy profiles_update_self_or_admin on public.profiles for update to authenticated
@@ -2103,6 +2120,7 @@ grant usage, select on all sequences in schema public to authenticated;
 revoke execute on function public.is_approved_admin() from public, anon;
 revoke execute on function public.is_approved_teacher_for(uuid) from public, anon;
 revoke execute on function public.is_approved_student_for(uuid) from public, anon;
+revoke execute on function public.is_approved_teacher_for_student_profile(uuid) from public, anon;
 revoke execute on function public.guard_profile_privileges() from public, anon, authenticated;
 revoke execute on function public.assign_unique_code() from public, anon, authenticated;
 revoke execute on function public.admin_prepare_user_deletion(uuid, uuid) from public, anon, authenticated;
@@ -2116,6 +2134,7 @@ revoke all on sequence public.student_code_seq, public.teacher_code_seq from pub
 grant execute on function public.is_approved_admin() to authenticated;
 grant execute on function public.is_approved_teacher_for(uuid) to authenticated;
 grant execute on function public.is_approved_student_for(uuid) to authenticated;
+grant execute on function public.is_approved_teacher_for_student_profile(uuid) to authenticated;
 grant execute on function public.admin_prepare_user_deletion(uuid, uuid) to service_role;
 revoke execute on function public.submit_quiz_attempt(uuid) from public, anon;
 revoke execute on function public.get_quiz_questions(uuid) from public, anon;
@@ -2123,7 +2142,6 @@ revoke execute on function public.grade_quiz_attempt(uuid, jsonb, text) from pub
 grant execute on function public.submit_quiz_attempt(uuid) to authenticated;
 grant execute on function public.get_quiz_questions(uuid) to authenticated;
 grant execute on function public.grade_quiz_attempt(uuid, jsonb, text) to authenticated;
-grant execute on function public.verify_certificate(text) to anon, authenticated;
 grant execute on function public.sync_auth_user_profile() to service_role;
 grant execute on function public.set_updated_at() to service_role;
 

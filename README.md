@@ -12,48 +12,63 @@ Responsive role-based LMS for App Development training. The active application u
 1. Create a Supabase project.
 2. Open the Supabase **SQL Editor** and run the complete [`database/schema.sql`](./database/schema.sql) file.
    This creates the full LMS database.
-3. Run the complete [`database/lms_management_schema.sql`](./database/lms_management_schema.sql) file in the Supabase **SQL Editor**.
+3. Run [`database/fix_profiles_rls_recursion.sql`](./database/fix_profiles_rls_recursion.sql) in the Supabase **SQL Editor** after the base schema. It replaces legacy `profiles` policies with the application's self/Admin/assigned-course access rules and removes the recursive-policy condition.
+4. Run the complete [`database/lms_management_schema.sql`](./database/lms_management_schema.sql) file in the Supabase **SQL Editor**.
    This management migration adds the permanent `INX-STU-####` / `INX-TCH-####` ID trigger, direct `courses.teacher_id` assignment, enrollment uniqueness, and safe Admin deletion/RLS support. Run it after `database/schema.sql` and re-run it after updating the app.
-4. Run [`database/course_cards_and_management.sql`](./database/course_cards_and_management.sql) in the Supabase **SQL Editor**.
+5. Run [`database/course_cards_and_management.sql`](./database/course_cards_and_management.sql) in the Supabase **SQL Editor**.
    This adds validated course-card content, thumbnail Storage rules, date-derived course duration, date-range checks, the direct teacher foreign key, and enrollment visibility for each student's own request status. Existing legacy courses remain readable; title/summary checks apply to new or edited course-card content and before publication. It must run before testing the course catalog.
-5. Run [`database/attendance_schema.sql`](./database/attendance_schema.sql) in the Supabase **SQL Editor**.
+6. Run [`database/attendance_schema.sql`](./database/attendance_schema.sql) in the Supabase **SQL Editor**.
    This adds student and teacher attendance records, date-unique upserts, audit timestamps, attendance indexes, and role-scoped RLS. Teachers can edit student marks for today and yesterday; Admins can manage any date.
-6. Run [`supabase/migrations/assessments_module.sql`](./supabase/migrations/assessments_module.sql) in the Supabase **SQL Editor**.
+7. Run [`supabase/migrations/assessments_module.sql`](./supabase/migrations/assessments_module.sql) in the Supabase **SQL Editor**.
    This creates the unified assessments/submissions model, server-side deadline/timer enforcement, private submission Storage policies, grading weights, publishable batch results, and audit logging.
-7. Run [`supabase/migrations/student_teacher_workflows.sql`](./supabase/migrations/student_teacher_workflows.sql) in the Supabase **SQL Editor**.
+8. Run [`supabase/migrations/student_teacher_workflows.sql`](./supabase/migrations/student_teacher_workflows.sql) in the Supabase **SQL Editor**.
    This adds course-scoped coding exercises and submissions, server-enforced late rules and grading RPC, and protected notification read-state updates.
-8. Run [`supabase/migrations/coding_runner_limits.sql`](./supabase/migrations/coding_runner_limits.sql) in the Supabase **SQL Editor**.
+9. Run [`supabase/migrations/coding_runner_limits.sql`](./supabase/migrations/coding_runner_limits.sql) in the Supabase **SQL Editor**.
    This adds the private, server-enforced daily code execution counters (50 runs per approved Student and 100 per approved Teacher, in UTC).
-9. Run [`supabase/migrations/announcements_module.sql`](./supabase/migrations/announcements_module.sql) in the Supabase **SQL Editor**.
+10. Run [`supabase/migrations/announcements_module.sql`](./supabase/migrations/announcements_module.sql) in the Supabase **SQL Editor**.
    This creates the unified Admin/Teacher announcement model, batch visibility, read tracking, indexes, updated-at trigger, and RLS policies.
-10. Run [`supabase/migrations/certificates_module.sql`](./supabase/migrations/certificates_module.sql) in the Supabase **SQL Editor**.
+11. Run [`supabase/migrations/certificates_module.sql`](./supabase/migrations/certificates_module.sql) in the Supabase **SQL Editor**.
    This extends the existing certificate register with pending approval, snapshots, unique codes/hash, public verification RPC, private PDF storage, and RLS.
-11. Run [`supabase/migrations/admin_panel_operations.sql`](./supabase/migrations/admin_panel_operations.sql) in the Supabase **SQL Editor**.
+12. Run [`supabase/migrations/admin_panel_operations.sql`](./supabase/migrations/admin_panel_operations.sql) in the Supabase **SQL Editor**.
    This enables the Admin calendar, editable institute settings, and role-targeted notification delivery/read monitoring, including the notification RPC and RLS policies.
-12. In **Authentication → URL Configuration**, set the local Site URL to `http://localhost:5173` and allow the redirect URL `http://localhost:5173/reset-password` (add your deployed URLs when hosting). Keep Email confirmation enabled so users verify their address before signing in.
-13. Copy `frontend/.env.example` to `frontend/.env.local` and set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. These are public client values. **Never** use a service-role or `sb_secret_` key in a `VITE_*` variable.
-14. In `frontend/`, run `npm install`, then `npm run dev`. Open the Vite URL shown in the terminal.
+13. In **Authentication → URL Configuration**, set the local Site URL to `http://localhost:5173` and allow the redirect URL `http://localhost:5173/reset-password` (add your deployed URLs when hosting). Keep Email confirmation enabled so users verify their address before signing in.
+14. Copy `frontend/.env.example` to `frontend/.env.local` and set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. These are public client values. **Never** use a service-role or `sb_secret_` key in a `VITE_*` variable.
+15. In `frontend/`, run `npm install`, then `npm run dev`. Open the Vite URL shown in the terminal.
 
 Vite reads `frontend/.env.local` at startup. Restart the dev server after changing it. Do not use VS Code Live Server for this React/Vite application.
 
 ## First Admin account
 
-There is no public Admin sign-up. In Supabase **Authentication → Users**, create the initial Admin user with a strong password and confirmed email. The database signup trigger initially creates an unprivileged pending Student profile. Then, in the SQL Editor, promote only that known Auth user:
+There is no public Admin sign-up. In Supabase **Authentication → Users**, create the initial Admin user with a strong password and confirmed email. Normally the database signup trigger creates an unprivileged pending Student profile. If the Auth user was created before the profile trigger was installed, that profile may be missing. Run this statement for only the known Admin email; it creates the missing profile or promotes the existing profile:
 
 ```sql
-update public.profiles p
-set role = 'admin',
-    approval_status = 'approved',
-    approved_by = p.id,
-    approved_at = now()
-where p.id = (
-  select u.id
-  from auth.users u
-  where lower(u.email) = lower('your-admin-email@example.com')
-);
+insert into public.profiles (
+  id, full_name, email, role, approval_status, approved_by, approved_at
+)
+select
+  u.id,
+  left(coalesce(
+    nullif(trim(u.raw_user_meta_data ->> 'full_name'), ''),
+    nullif(split_part(coalesce(u.email, ''), '@', 1), ''),
+    'Institute Administrator'
+  ), 120),
+  lower(u.email),
+  'admin'::public.user_role,
+  'approved'::public.approval_status,
+  u.id,
+  now()
+from auth.users u
+where lower(u.email) = lower('your-admin-email@example.com')
+on conflict (id) do update
+set role = excluded.role,
+    approval_status = excluded.approval_status,
+    rejection_reason = null,
+    approved_by = excluded.approved_by,
+    approved_at = excluded.approved_at
+returning id, email, role, approval_status;
 ```
 
-Verify exactly one row was updated. Store the Admin password securely; it cannot be recovered from the database. The earlier Express-based `public.users` account is not a Supabase Auth account and will not sign in to the current app.
+Replace the example email and verify exactly one row is returned. A zero-row result means that email does not exist in **Authentication → Users**; an error means the existing profile needs review rather than role bypass. Store the Admin password securely; it cannot be recovered from the database. The earlier Express-based `public.users` account is not a Supabase Auth account and will not sign in to the current app.
 
 ## Account approval
 
@@ -90,7 +105,7 @@ Implemented: Supabase Auth signup/login/password recovery/logout, role and appro
 
 The Admin calendar combines managed events with assessment deadlines. Student and Teacher calendars show role-scoped events and published assessment deadlines. Student course completion is calculated from published lessons completed and published assessments submitted; Teacher analytics are restricted to assigned courses and approved enrollees.
 
-If you re-run [`database/schema.sql`](./database/schema.sql) after it has already been installed, re-run the module migrations above afterward in the same order. In particular, `certificates_module.sql` must be run after the base schema because it replaces the legacy public verifier and removes the old certificate policy/issue trigger.
+If you re-run [`database/schema.sql`](./database/schema.sql) after it has already been installed, re-run the module migrations above afterward in the same order. In particular, `certificates_module.sql` must be run after the base schema because it installs the scoped public verification RPC and certificate workflow policies.
 
 ## Multi-course identities and assignments
 
