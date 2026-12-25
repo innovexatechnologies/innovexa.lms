@@ -13,32 +13,24 @@ import { useSearchParams } from 'react-router-dom'
 import type { UserProfile, PortalRole } from '../lib/supabase'
 import {
   loadAdminStudentAttendanceRecords,
-  loadAdminTeacherAttendanceForMonth,
   loadAttendanceCourses,
   loadApprovedAttendanceStudents,
-  loadApprovedAttendanceTeachers,
   loadCourseAttendanceForDate,
   loadStudentAttendanceHistory,
-  loadTeacherAttendanceForMonth,
   saveStudentAttendance,
-  saveTeacherAttendance,
 } from '../services/attendanceService'
 import type {
   AttendanceCourse,
   AttendanceDraft,
   AttendanceStudent,
-  AttendanceTeacher,
   StudentAttendanceRecord,
   StudentAttendanceStatus,
-  TeacherAttendanceDraft,
-  TeacherAttendanceRecord,
-  TeacherAttendanceStatus,
 } from '../types/attendance'
 import {
   isRecentTeacherAttendanceDate,
   utcDateAtOffset,
-  utcMonthBounds,
 } from '../utils/attendanceDates'
+import { TeacherAttendancePortalModule } from './TeacherAttendancePortalModule'
 
 export type AttendanceSection =
   | 'attendance'
@@ -59,19 +51,8 @@ const studentStatuses: Array<{ value: StudentAttendanceStatus; label: string }> 
   { value: 'excused', label: 'Excused' },
 ]
 
-const teacherStatuses: Array<{ value: TeacherAttendanceStatus; label: string }> = [
-  { value: 'present', label: 'Present' },
-  { value: 'absent', label: 'Absent' },
-  { value: 'late', label: 'Late' },
-  { value: 'leave', label: 'Leave' },
-]
-
 function studentStatusFromSelect(value: string): StudentAttendanceStatus | '' {
   return studentStatuses.find((option) => option.value === value)?.value ?? ''
-}
-
-function teacherStatusFromSelect(value: string): TeacherAttendanceStatus | '' {
-  return teacherStatuses.find((option) => option.value === value)?.value ?? ''
 }
 
 function errorMessage(error: unknown): string {
@@ -984,276 +965,11 @@ function AdminStudentAttendance({ profile }: { profile: UserProfile }) {
 }
 
 function AdminTeacherAttendance({ profile }: { profile: UserProfile }) {
-  const [teachers, setTeachers] = useState<AttendanceTeacher[]>([])
-  const [records, setRecords] = useState<TeacherAttendanceRecord[]>([])
-  const [attendanceDate, setAttendanceDate] = useState(utcDateAtOffset())
-  const [drafts, setDrafts] = useState<Record<string, TeacherAttendanceDraft>>({})
-  const [loading, setLoading] = useState(true)
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
-  const bounds = useMemo(() => utcMonthBounds(attendanceDate), [attendanceDate])
-
-  const reload = useCallback(async () => {
-    try {
-      const [nextTeachers, nextRecords] = await Promise.all([
-        loadApprovedAttendanceTeachers(),
-        loadAdminTeacherAttendanceForMonth(bounds.start, bounds.end),
-      ])
-      setTeachers(nextTeachers)
-      setRecords(nextRecords)
-      const forDate = new Map(nextRecords
-        .filter((record) => record.attendanceDate === attendanceDate)
-        .map((record) => [record.teacherId, record]))
-      setDrafts(Object.fromEntries(nextTeachers.map((teacher) => {
-        const existing = forDate.get(teacher.id)
-        return [teacher.id, { status: existing?.status ?? '', note: existing?.note ?? '' }]
-      })))
-    } catch (loadError) {
-      setError(errorMessage(loadError))
-    } finally {
-      setLoading(false)
-    }
-  }, [attendanceDate, bounds.end, bounds.start])
-
-  useEffect(() => {
-    let active = true
-    async function load() {
-      try {
-        const [nextTeachers, nextRecords] = await Promise.all([
-          loadApprovedAttendanceTeachers(),
-          loadAdminTeacherAttendanceForMonth(bounds.start, bounds.end),
-        ])
-        if (!active) return
-        setTeachers(nextTeachers)
-        setRecords(nextRecords)
-        const forDate = new Map(nextRecords
-          .filter((record) => record.attendanceDate === attendanceDate)
-          .map((record) => [record.teacherId, record]))
-        setDrafts(Object.fromEntries(nextTeachers.map((teacher) => {
-          const existing = forDate.get(teacher.id)
-          return [teacher.id, { status: existing?.status ?? '', note: existing?.note ?? '' }]
-        })))
-      } catch (loadError) {
-        if (active) setError(errorMessage(loadError))
-      } finally {
-        if (active) setLoading(false)
-      }
-    }
-    void load()
-    return () => { active = false }
-  }, [attendanceDate, bounds.end, bounds.start])
-
-  const todayRecords = records.filter((record) => record.attendanceDate === attendanceDate)
-  const monthPresent = records.filter((record) => record.status === 'present' || record.status === 'late').length
-  const monthRate = percentage(monthPresent, records.length)
-  const presentCount = todayRecords.filter((record) => record.status === 'present').length
-  const absentCount = todayRecords.filter((record) => record.status === 'absent').length
-  const monthlyByTeacher = useMemo(() => {
-    const byId = new Map<string, TeacherAttendanceRecord[]>()
-    for (const record of records) {
-      const current = byId.get(record.teacherId) ?? []
-      current.push(record)
-      byId.set(record.teacherId, current)
-    }
-    return byId
-  }, [records])
-
-  function updateDraft(teacherId: string, patch: Partial<TeacherAttendanceDraft>) {
-    setDrafts((current) => ({
-      ...current,
-      [teacherId]: { ...current[teacherId], ...patch },
-    }))
-    setNotice('')
-  }
-
-  async function save() {
-    const values = teachers.flatMap((teacher) => {
-      const draft = drafts[teacher.id]
-      return draft?.status ? [{
-        teacherId: teacher.id,
-        status: draft.status,
-        note: draft.note,
-      }] : []
-    })
-    if (!values.length) {
-      setError('Mark at least one teacher before saving.')
-      return
-    }
-    setSaving(true)
-    setError('')
-    setNotice('')
-    try {
-      await saveTeacherAttendance({
-        attendanceDate,
-        markedBy: profile.id,
-        records: values,
-      })
-      setNotice(`Teacher attendance saved for ${values.length} teacher${values.length === 1 ? '' : 's'}.`)
-      setLoading(true)
-      await reload()
-    } catch (saveError) {
-      setError(errorMessage(saveError))
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  return (
-    <div className="attendance-module">
-      <div className="attendance-heading">
-        <div>
-          <span className="attendance-kicker"><Users size={15} /> Admin workforce</span>
-          <h2>Teacher attendance</h2>
-          <p>Record daily attendance for approved teachers and review their monthly summaries.</p>
-        </div>
-      </div>
-      <AttendanceNotice error={error} notice={notice} />
-      <div className="attendance-filters attendance-mark-filters">
-        <label>
-          Attendance date
-          <input type="date" value={attendanceDate} onChange={(event) => {
-            setLoading(true)
-            setError('')
-            setAttendanceDate(event.target.value)
-          }} />
-        </label>
-        <div className="attendance-filter-actions">
-          <button
-            className="small-action"
-            type="button"
-            disabled={loading || teachers.length === 0}
-            onClick={() => {
-              setDrafts(Object.fromEntries(teachers.map((teacher) => [
-                teacher.id,
-                { status: 'present', note: drafts[teacher.id]?.note ?? '' },
-              ])))
-              setNotice('')
-            }}
-          >
-            <CheckCircle2 size={15} /> Mark all present
-          </button>
-          <button className="dashboard-primary-button" type="button" disabled={loading || saving || !teachers.length} onClick={() => void save()}>
-            <Save size={15} /> {saving ? 'Saving…' : 'Save attendance'}
-          </button>
-        </div>
-      </div>
-      <section className="attendance-metrics">
-        <MetricCard icon={CheckCircle2} label="Present on selected date" value={presentCount} />
-        <MetricCard icon={AlertTriangle} label="Absent on selected date" value={absentCount} tone="amber" />
-        <MetricCard icon={Activity} label="This month · present/late" value={formattedPercentage(monthRate)} tone="blue" />
-      </section>
-      {loading ? <LoadingState /> : teachers.length === 0 ? (
-        <div className="attendance-empty">No approved teacher accounts are available.</div>
-      ) : (
-        <div className="attendance-table-wrap">
-          <table className="attendance-table">
-            <thead><tr><th>Teacher</th><th>Unique code</th><th>Status · {displayDate(attendanceDate)}</th><th>Note</th><th>Monthly summary</th></tr></thead>
-            <tbody>
-              {teachers.map((teacher) => {
-                const monthly = monthlyByTeacher.get(teacher.id) ?? []
-                const attended = monthly.filter((record) => record.status === 'present' || record.status === 'late').length
-                return (
-                  <tr key={teacher.id}>
-                    <td><strong>{teacher.fullName}</strong><small>{teacher.email}</small></td>
-                    <td>{teacher.uniqueCode ?? '—'}</td>
-                    <td>
-                      <select
-                        aria-label={`Attendance status for ${teacher.fullName}`}
-                        value={drafts[teacher.id]?.status ?? ''}
-                        onChange={(event) => updateDraft(teacher.id, { status: teacherStatusFromSelect(event.target.value) })}
-                      >
-                        <option value="">Not marked</option>
-                        {teacherStatuses.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
-                      </select>
-                    </td>
-                    <td>
-                      <input
-                        aria-label={`Attendance note for ${teacher.fullName}`}
-                        maxLength={500}
-                        value={drafts[teacher.id]?.note ?? ''}
-                        placeholder="Optional note"
-                        onChange={(event) => updateDraft(teacher.id, { note: event.target.value })}
-                      />
-                    </td>
-                    <td>
-                      {formattedPercentage(percentage(attended, monthly.length))}
-                      <small>{monthly.length} marked day{monthly.length === 1 ? '' : 's'}</small>
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </div>
-  )
+  return <TeacherAttendancePortalModule profile={profile} role="admin" />
 }
 
 function TeacherOwnAttendance({ profile }: { profile: UserProfile }) {
-  const [records, setRecords] = useState<TeacherAttendanceRecord[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
-  const today = utcDateAtOffset()
-  const bounds = utcMonthBounds(today)
-
-  useEffect(() => {
-    let active = true
-    loadTeacherAttendanceForMonth(profile.id, bounds.start, bounds.end)
-      .then((nextRecords) => { if (active) setRecords(nextRecords) })
-      .catch((loadError: unknown) => { if (active) setError(errorMessage(loadError)) })
-      .finally(() => { if (active) setLoading(false) })
-    return () => { active = false }
-  }, [bounds.end, bounds.start, profile.id])
-
-  const todayStatus = records.find((record) => record.attendanceDate === today)?.status
-  const attended = records.filter((record) => record.status === 'present' || record.status === 'late').length
-  const rate = percentage(attended, records.length)
-
-  return (
-    <div className="attendance-module">
-      <div className="attendance-heading">
-        <div>
-          <span className="attendance-kicker"><CalendarDays size={15} /> My attendance</span>
-          <h2>Teacher attendance</h2>
-          <p>Your read-only attendance history for {new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${today}T12:00:00Z`))}.</p>
-        </div>
-        <StatusBadge status={todayStatus} />
-      </div>
-      <AttendanceNotice error={error} notice="" />
-      {loading ? <LoadingState /> : (
-        <>
-          <section className="attendance-metrics">
-            <MetricCard icon={CalendarDays} label="Today's status" value={statusLabel(todayStatus)} />
-            <MetricCard icon={Activity} label="Monthly attendance" value={formattedPercentage(rate)} tone="blue" />
-            <MetricCard icon={ClipboardCheck} label="Marked days this month" value={records.length} />
-          </section>
-          <section className="attendance-section">
-            <div className="attendance-section-heading">
-              <div><h3>Attendance history</h3><p>Present and late days count toward your monthly percentage.</p></div>
-            </div>
-            {records.length === 0 ? (
-              <div className="attendance-empty">Your attendance has not been recorded this month.</div>
-            ) : (
-              <div className="attendance-table-wrap">
-                <table className="attendance-table">
-                  <thead><tr><th>Date</th><th>Status</th><th>Note</th></tr></thead>
-                  <tbody>{records.map((record) => (
-                    <tr key={record.id}>
-                      <td>{displayDate(record.attendanceDate)}</td>
-                      <td><StatusBadge status={record.status} /></td>
-                      <td>{record.note || '—'}</td>
-                    </tr>
-                  ))}</tbody>
-                </table>
-              </div>
-            )}
-          </section>
-        </>
-      )}
-    </div>
-  )
+  return <TeacherAttendancePortalModule profile={profile} role="teacher" />
 }
 
 export function AttendanceModule({ profile, role, section }: AttendanceModuleProps) {

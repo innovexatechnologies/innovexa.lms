@@ -5,8 +5,6 @@ import type {
   AttendanceTeacher,
   StudentAttendanceRecord,
   StudentAttendanceStatus,
-  TeacherAttendanceRecord,
-  TeacherAttendanceStatus,
 } from '../types/attendance'
 import { isAttendanceDate, isRecentTeacherAttendanceDate } from '../utils/attendanceDates'
 
@@ -35,10 +33,6 @@ function requireClient() {
 
 function isStudentStatus(value: unknown): value is StudentAttendanceStatus {
   return value === 'present' || value === 'absent' || value === 'late' || value === 'excused'
-}
-
-function isTeacherStatus(value: unknown): value is TeacherAttendanceStatus {
-  return value === 'present' || value === 'absent' || value === 'late' || value === 'leave'
 }
 
 async function loadAllPages(
@@ -85,32 +79,6 @@ function parseStudentAttendanceRow(row: Row): StudentAttendanceRecord {
     studentId: row.student_id,
     studentName: typeof student?.full_name === 'string' ? student.full_name : 'Student',
     studentUniqueCode: typeof student?.unique_code === 'string' ? student.unique_code : null,
-    attendanceDate: row.attendance_date,
-    status: row.status,
-    note: typeof row.note === 'string' ? row.note : null,
-    markedBy: typeof row.marked_by === 'string' ? row.marked_by : null,
-    updatedAt: row.updated_at,
-  }
-}
-
-function parseTeacherAttendanceRow(row: Row): TeacherAttendanceRecord {
-  const teacher = relation(row.teacher)
-  if (
-    typeof row.id !== 'string'
-    || typeof row.teacher_id !== 'string'
-    || typeof row.attendance_date !== 'string'
-    || !isTeacherStatus(row.status)
-    || (row.note !== null && typeof row.note !== 'string')
-    || (row.marked_by !== null && typeof row.marked_by !== 'string')
-    || typeof row.updated_at !== 'string'
-  ) {
-    throw new Error('A teacher attendance record is incomplete. Refresh the page or contact an administrator.')
-  }
-  return {
-    id: row.id,
-    teacherId: row.teacher_id,
-    teacherName: typeof teacher?.full_name === 'string' ? teacher.full_name : 'Teacher',
-    teacherUniqueCode: typeof teacher?.unique_code === 'string' ? teacher.unique_code : null,
     attendanceDate: row.attendance_date,
     status: row.status,
     note: typeof row.note === 'string' ? row.note : null,
@@ -294,81 +262,4 @@ export async function loadApprovedAttendanceTeachers(): Promise<AttendanceTeache
       uniqueCode: typeof row.unique_code === 'string' ? row.unique_code : null,
     }
   })
-}
-
-export async function loadTeacherAttendanceForMonth(
-  teacherId: string,
-  startDate: string,
-  endDate: string,
-): Promise<TeacherAttendanceRecord[]> {
-  if (!isAttendanceDate(startDate) || !isAttendanceDate(endDate) || startDate > endDate) {
-    throw new Error('Choose a valid attendance month.')
-  }
-  const client = requireClient()
-  const result = await loadAllPages((from, to) =>
-    client
-      .from('teacher_attendance')
-      .select('id,teacher_id,attendance_date,status,note,marked_by,updated_at,teacher:profiles!teacher_attendance_teacher_id_fkey(full_name,unique_code)')
-      .eq('teacher_id', teacherId)
-      .gte('attendance_date', startDate)
-      .lte('attendance_date', endDate)
-      .order('attendance_date', { ascending: false })
-      .range(from, to),
-  )
-  return result.map(parseTeacherAttendanceRow)
-}
-
-export async function loadAdminTeacherAttendanceForMonth(
-  startDate: string,
-  endDate: string,
-): Promise<TeacherAttendanceRecord[]> {
-  if (!isAttendanceDate(startDate) || !isAttendanceDate(endDate) || startDate > endDate) {
-    throw new Error('Choose a valid attendance month.')
-  }
-  const client = requireClient()
-  const result = await loadAllPages((from, to) =>
-    client
-      .from('teacher_attendance')
-      .select('id,teacher_id,attendance_date,status,note,marked_by,updated_at,teacher:profiles!teacher_attendance_teacher_id_fkey(full_name,unique_code)')
-      .gte('attendance_date', startDate)
-      .lte('attendance_date', endDate)
-      .order('attendance_date', { ascending: false })
-      .range(from, to),
-  )
-  return result.map(parseTeacherAttendanceRow)
-}
-
-export async function saveTeacherAttendance(input: {
-  attendanceDate: string
-  markedBy: string
-  records: Array<{
-    teacherId: string
-    status: TeacherAttendanceStatus
-    note: string
-  }>
-}): Promise<void> {
-  if (!isAttendanceDate(input.attendanceDate)) throw new Error('Choose a valid attendance date.')
-  if (!input.records.length) throw new Error('There are no teacher attendance marks to save.')
-  const values = input.records.map((record) => {
-    const note = record.note.trim()
-    if (note.length > 500) throw new Error('Attendance notes must be 500 characters or fewer.')
-    return {
-      teacher_id: record.teacherId,
-      attendance_date: input.attendanceDate,
-      status: record.status,
-      note: note || null,
-      marked_by: input.markedBy,
-    }
-  })
-  const result = await requireClient()
-    .from('teacher_attendance')
-    .upsert(values, { onConflict: 'teacher_id,attendance_date' })
-    .select('id,teacher_id')
-  if (result.error) throw result.error
-  const savedIds = new Set(rowsFrom(result.data).flatMap((row) =>
-    typeof row.teacher_id === 'string' ? [row.teacher_id] : [],
-  ))
-  if (savedIds.size !== values.length || values.some((value) => !savedIds.has(value.teacher_id))) {
-    throw new Error('Not all teacher attendance marks were saved. Refresh and try again.')
-  }
 }

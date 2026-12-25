@@ -3047,10 +3047,24 @@ input:focus-visible {
   }
 
   .attendance-status-excused,
-  .attendance-status-leave {
+  .attendance-status-leave,
+  .attendance-status-approved-leave,
+  .attendance-status-holiday {
     border-color: #d8d7f0;
     color: #6059a4;
     background: #f5f4ff;
+  }
+
+  .attendance-status-pending {
+    border-color: #f3dfb7;
+    color: #98600c;
+    background: #fff8e8;
+  }
+
+  .attendance-status-rejected {
+    border-color: #f0cbc7;
+    color: #ad423b;
+    background: #fff3f1;
   }
 
   .attendance-low-rate {
@@ -3290,6 +3304,164 @@ input:focus-visible {
     background: #fff9ea;
   }
 
+  .teacher-attendance-checkin-card {
+    gap: 18px;
+    border-color: #d8e8e8;
+    background: linear-gradient(135deg, #fff 0%, #f6fbfb 100%);
+    box-shadow: 0 12px 28px rgb(26 61 76 / 6%);
+  }
+
+  .teacher-attendance-checkin-card .attendance-section-heading > svg {
+    flex: 0 0 auto;
+    color: #087f83;
+  }
+
+  .teacher-attendance-shift {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 24px;
+    color: #66788b;
+    font-size: 13px;
+  }
+
+  .teacher-attendance-shift strong {
+    color: #24374b;
+  }
+
+  .teacher-attendance-actions,
+  .teacher-attendance-modal-actions,
+  .teacher-attendance-row-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 9px;
+  }
+
+  .teacher-attendance-actions > button {
+    display: inline-flex;
+    min-width: 140px;
+    min-height: 42px;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+  }
+
+  .teacher-attendance-actions button:disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
+  }
+
+  .teacher-attendance-button-help {
+    margin: -7px 0 0;
+    color: #718194;
+    font-size: 12px;
+  }
+
+  .teacher-attendance-form {
+    grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+  }
+
+  .teacher-attendance-weekdays {
+    display: flex;
+    flex-wrap: wrap;
+    grid-column: 1 / -1;
+    gap: 8px 15px;
+    min-width: 0;
+    margin: 0;
+    padding: 10px 12px 12px;
+    border: 1px solid #dbe3e9;
+    border-radius: 9px;
+  }
+
+  .teacher-attendance-weekdays legend {
+    padding: 0 5px;
+    color: #526477;
+    font-size: 12px;
+    font-weight: 650;
+  }
+
+  .teacher-attendance-weekdays label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: #526477;
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  .teacher-attendance-weekdays input {
+    accent-color: #087f83;
+  }
+
+  .teacher-attendance-reason-field {
+    grid-column: span 2;
+  }
+
+  .teacher-attendance-month-filter {
+    display: inline-grid;
+    grid-template-columns: auto minmax(135px, 1fr);
+    align-items: center;
+    gap: 8px;
+    color: #526477;
+    font-size: 12px;
+    font-weight: 650;
+  }
+
+  .teacher-attendance-modal-backdrop {
+    position: fixed;
+    z-index: 1000;
+    inset: 0;
+    display: grid;
+    overflow-y: auto;
+    place-items: center;
+    padding: 20px;
+    background: rgb(13 29 47 / 58%);
+  }
+
+  .teacher-attendance-modal {
+    display: grid;
+    width: min(100%, 520px);
+    gap: 14px;
+    padding: 22px;
+    border: 1px solid #e2e9ee;
+    border-radius: 16px;
+    background: #fff;
+    box-shadow: 0 24px 70px rgb(8 24 42 / 24%);
+  }
+
+  .teacher-attendance-modal > label {
+    display: grid;
+    gap: 6px;
+    color: #526477;
+    font-size: 12px;
+    font-weight: 650;
+  }
+
+  .teacher-attendance-modal input,
+  .teacher-attendance-modal select,
+  .teacher-attendance-modal textarea {
+    width: 100%;
+    min-height: 38px;
+    padding: 8px 10px;
+    border: 1px solid #dbe3e9;
+    border-radius: 8px;
+    color: #24374b;
+    background: #fff;
+    font: inherit;
+    font-size: 12px;
+  }
+
+  .teacher-attendance-modal-actions {
+    justify-content: flex-end;
+    margin-top: 3px;
+  }
+
+  .teacher-attendance-modal-actions .dashboard-primary-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+  }
+
   .teacher-course-card-wrap {
     display: grid;
     min-width: 0;
@@ -3309,6 +3481,10 @@ input:focus-visible {
 
     .attendance-mark-filters {
       grid-template-columns: minmax(0, 1fr);
+    }
+
+    .teacher-attendance-reason-field {
+      grid-column: auto;
     }
 
     .attendance-filter-actions {
