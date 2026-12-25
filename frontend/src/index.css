@@ -3462,6 +3462,152 @@ input:focus-visible {
     gap: 7px;
   }
 
+  .student-leave-form {
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  }
+
+  .student-leave-form textarea,
+  .student-leave-review-actions textarea {
+    width: 100%;
+    min-width: 0;
+    padding: 9px 10px;
+    border: 1px solid #dbe3e9;
+    border-radius: 8px;
+    outline: none;
+    color: #24374b;
+    background: #fff;
+    font: inherit;
+    font-size: 12px;
+    resize: vertical;
+  }
+
+  .student-leave-form textarea:focus,
+  .student-leave-review-actions textarea:focus {
+    border-color: #53aeb0;
+    box-shadow: 0 0 0 3px rgb(31 147 148 / 11%);
+  }
+
+  .student-leave-reason {
+    grid-column: 1 / -1;
+  }
+
+  .student-leave-status-filter {
+    max-width: 320px;
+  }
+
+  .student-leave-list {
+    display: grid;
+    gap: 12px;
+  }
+
+  .student-leave-card {
+    display: grid;
+    gap: 11px;
+    min-width: 0;
+    padding: 16px;
+    border: 1px solid #e4ebef;
+    border-radius: 12px;
+    background: #fff;
+  }
+
+  .student-leave-card-heading {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .student-leave-card-heading > div {
+    display: grid;
+    gap: 5px;
+  }
+
+  .student-leave-student-name {
+    color: #24374b;
+    font-size: 14px;
+  }
+
+  .student-leave-student-name span {
+    color: #68798c;
+    font-size: 12px;
+    font-weight: 550;
+  }
+
+  .student-leave-type {
+    color: #087f83;
+    font-size: 12px;
+    font-weight: 700;
+  }
+
+  .student-leave-dates {
+    margin: 0;
+    color: #526477;
+    font-size: 12px;
+    font-weight: 650;
+  }
+
+  .student-leave-reason-text {
+    margin: 0;
+    color: #34485d;
+    font-size: 13px;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+  }
+
+  .student-leave-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    color: #718194;
+    font-size: 11px;
+  }
+
+  .student-leave-meta span {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .student-leave-review-note {
+    padding: 10px 12px;
+    border-left: 3px solid #58aeb0;
+    border-radius: 5px;
+    color: #526477;
+    background: #f4f9f9;
+    font-size: 12px;
+  }
+
+  .student-leave-review-note p {
+    margin: 4px 0 0;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+  }
+
+  .student-leave-review-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: end;
+    gap: 9px;
+    padding-top: 11px;
+    border-top: 1px solid #edf0f3;
+  }
+
+  .student-leave-review-actions label {
+    display: grid;
+    gap: 6px;
+    color: #526477;
+    font-size: 11px;
+    font-weight: 650;
+  }
+
+  .student-leave-review-actions button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 36px;
+  }
+
   .teacher-course-card-wrap {
     display: grid;
     min-width: 0;
@@ -3485,6 +3631,14 @@ input:focus-visible {
 
     .teacher-attendance-reason-field {
       grid-column: auto;
+    }
+
+    .student-leave-review-actions {
+      grid-template-columns: 1fr 1fr;
+    }
+
+    .student-leave-review-actions label {
+      grid-column: 1 / -1;
     }
 
     .attendance-filter-actions {

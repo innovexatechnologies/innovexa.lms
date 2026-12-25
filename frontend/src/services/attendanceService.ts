@@ -32,7 +32,11 @@ function requireClient() {
 }
 
 function isStudentStatus(value: unknown): value is StudentAttendanceStatus {
-  return value === 'present' || value === 'absent' || value === 'late' || value === 'excused'
+  return value === 'present'
+    || value === 'absent'
+    || value === 'late'
+    || value === 'excused'
+    || value === 'leave'
 }
 
 async function loadAllPages(

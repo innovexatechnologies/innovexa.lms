@@ -19,6 +19,10 @@ import {
   loadStudentAttendanceHistory,
   saveStudentAttendance,
 } from '../services/attendanceService'
+import {
+  loadApprovedStudentLeaveIds,
+  loadStudentAttendanceSummaries,
+} from '../services/studentLeaveService'
 import type {
   AttendanceCourse,
   AttendanceDraft,
@@ -26,6 +30,7 @@ import type {
   StudentAttendanceRecord,
   StudentAttendanceStatus,
 } from '../types/attendance'
+import type { StudentAttendanceSummary } from '../types/studentLeave'
 import {
   isRecentTeacherAttendanceDate,
   utcDateAtOffset,
@@ -59,10 +64,6 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'Attendance could not be loaded. Please try again.'
 }
 
-function percentage(successes: number, total: number): number | null {
-  return total ? Math.round((successes / total) * 100) : null
-}
-
 function formattedPercentage(value: number | null): string {
   return value === null ? '—' : `${value}%`
 }
@@ -76,6 +77,7 @@ function displayDate(value: string): string {
 
 function statusLabel(value: string | null | undefined): string {
   if (!value) return 'Not marked yet'
+  if (value === 'leave') return 'Approved leave'
   return value.replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())
 }
 
@@ -135,6 +137,7 @@ function MetricCard({
 function StudentAttendance({ profile }: { profile: UserProfile }) {
   const [courses, setCourses] = useState<AttendanceCourse[]>([])
   const [records, setRecords] = useState<StudentAttendanceRecord[]>([])
+  const [summaries, setSummaries] = useState<StudentAttendanceSummary[]>([])
   const [todayRecords, setTodayRecords] = useState<StudentAttendanceRecord[]>([])
   const [courseFilter, setCourseFilter] = useState('all')
   const [startDate, setStartDate] = useState('')
@@ -148,18 +151,20 @@ function StudentAttendance({ profile }: { profile: UserProfile }) {
       setLoading(true)
       setError('')
       try {
-        const [nextCourses, nextRecords, today] = await Promise.all([
+        const [nextCourses, nextRecords, today, nextSummaries] = await Promise.all([
           loadAttendanceCourses('student', profile.id),
           loadStudentAttendanceHistory(profile.id),
           loadStudentAttendanceHistory(profile.id, {
             startDate: utcDateAtOffset(),
             endDate: utcDateAtOffset(),
           }),
+          loadStudentAttendanceSummaries({ studentId: profile.id }),
         ])
         if (!active) return
         setCourses(nextCourses)
         setRecords(nextRecords)
         setTodayRecords(today)
+        setSummaries(nextSummaries)
       } catch (loadError) {
         if (active) setError(errorMessage(loadError))
       } finally {
@@ -177,32 +182,24 @@ function StudentAttendance({ profile }: { profile: UserProfile }) {
   ), [courseFilter, endDate, records, startDate])
 
   const courseStatistics = useMemo(() => {
-    const grouped = new Map<string, { title: string; total: number; presentOrLate: number }>()
-    for (const record of records) {
-      const current = grouped.get(record.courseId) ?? {
-        title: record.courseTitle,
-        total: 0,
-        presentOrLate: 0,
-      }
-      current.total += 1
-      if (record.status === 'present' || record.status === 'late') current.presentOrLate += 1
-      grouped.set(record.courseId, current)
+    const grouped = new Map<string, StudentAttendanceSummary>()
+    for (const summary of summaries) {
+      if (summary.courseId) grouped.set(summary.courseId, summary)
     }
     return courses.map((course) => {
       const summary = grouped.get(course.id)
       return {
         id: course.id,
         title: course.title,
-        total: summary?.total ?? 0,
-        rate: percentage(summary?.presentOrLate ?? 0, summary?.total ?? 0),
+        total: summary?.totalClasses ?? 0,
+        approvedLeaveDays: summary?.approvedLeaveDays ?? 0,
+        rate: summary?.attendancePercentage ?? null,
       }
     })
-  }, [courses, records])
+  }, [courses, summaries])
 
-  const overallRate = percentage(
-    records.filter((record) => record.status === 'present' || record.status === 'late').length,
-    records.length,
-  )
+  const overallSummary = summaries.find((summary) => summary.courseId === null)
+  const overallRate = overallSummary?.attendancePercentage ?? null
   const todayByCourse = new Map(todayRecords.map((record) => [record.courseId, record.status]))
 
   return (
@@ -240,7 +237,7 @@ function StudentAttendance({ profile }: { profile: UserProfile }) {
 
           <section className="attendance-metrics">
             <MetricCard icon={Activity} label="Overall attendance" value={formattedPercentage(overallRate)} />
-            <MetricCard icon={ClipboardCheck} label="Marked classes" value={records.length} tone="blue" />
+            <MetricCard icon={ClipboardCheck} label="Marked classes" value={overallSummary?.totalClasses ?? records.length} tone="blue" />
             <MetricCard
               icon={AlertTriangle}
               label="Courses below 75%"
@@ -253,7 +250,7 @@ function StudentAttendance({ profile }: { profile: UserProfile }) {
             <div className="attendance-section-heading">
               <div>
                 <h3>Course progress</h3>
-                <p>Present and late marks count toward the attendance percentage.</p>
+                <p>Late counts as present; approved leave days are excluded from the denominator.</p>
               </div>
             </div>
             {courseStatistics.length === 0 ? (
@@ -264,7 +261,7 @@ function StudentAttendance({ profile }: { profile: UserProfile }) {
                   <article className="attendance-course-progress" key={course.id}>
                     <div>
                       <strong>{course.title}</strong>
-                      <span>{course.total} marked {course.total === 1 ? 'class' : 'classes'}</span>
+                      <span>{course.total} classes · {course.approvedLeaveDays} approved leave day{course.approvedLeaveDays === 1 ? '' : 's'}</span>
                     </div>
                     <StatusBadge status={
                       course.rate === null
@@ -339,6 +336,8 @@ function TeacherMarkAttendance({ profile }: { profile: UserProfile }) {
   const [attendanceDate, setAttendanceDate] = useState(utcDateAtOffset())
   const [students, setStudents] = useState<AttendanceStudent[]>([])
   const [drafts, setDrafts] = useState<Record<string, AttendanceDraft>>({})
+  const [courseSummaries, setCourseSummaries] = useState<StudentAttendanceSummary[]>([])
+  const [approvedLeaveStudentIds, setApprovedLeaveStudentIds] = useState<Set<string>>(new Set())
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -364,22 +363,34 @@ function TeacherMarkAttendance({ profile }: { profile: UserProfile }) {
 
   const loadRoster = useCallback(async () => {
     if (!courseId) {
-      return { students: [] as AttendanceStudent[], drafts: {} as Record<string, AttendanceDraft> }
+      return {
+        students: [] as AttendanceStudent[],
+        drafts: {} as Record<string, AttendanceDraft>,
+        approvedLeaveIds: [] as string[],
+        summaries: [] as StudentAttendanceSummary[],
+      }
     }
-    const [roster, attendance] = await Promise.all([
+    const [roster, attendance, summaries] = await Promise.all([
       loadApprovedAttendanceStudents(courseId),
       loadCourseAttendanceForDate(courseId, attendanceDate),
+      loadStudentAttendanceSummaries({ courseId }),
     ])
+    const approvedLeaveIds = await loadApprovedStudentLeaveIds(
+      courseId,
+      attendanceDate,
+      roster.map((student) => student.id),
+    )
+    const approvedLeaveIdSet = new Set(approvedLeaveIds)
     const recordByStudent = new Map(attendance.map((record) => [record.studentId, record]))
     const nextDrafts: Record<string, AttendanceDraft> = {}
     for (const student of roster) {
       const existing = recordByStudent.get(student.id)
       nextDrafts[student.id] = {
-        status: existing?.status ?? '',
+        status: existing?.status ?? (approvedLeaveIdSet.has(student.id) ? 'leave' : ''),
         note: existing?.note ?? '',
       }
     }
-    return { students: roster, drafts: nextDrafts }
+    return { students: roster, drafts: nextDrafts, approvedLeaveIds, summaries }
   }, [attendanceDate, courseId])
 
   useEffect(() => {
@@ -390,6 +401,8 @@ function TeacherMarkAttendance({ profile }: { profile: UserProfile }) {
         if (!active) return
         setStudents(result.students)
         setDrafts(result.drafts)
+        setApprovedLeaveStudentIds(new Set(result.approvedLeaveIds))
+        setCourseSummaries(result.summaries)
       } catch (loadError) {
         if (active) setError(errorMessage(loadError))
       } finally {
@@ -436,6 +449,8 @@ function TeacherMarkAttendance({ profile }: { profile: UserProfile }) {
       const result = await loadRoster()
       setStudents(result.students)
       setDrafts(result.drafts)
+      setApprovedLeaveStudentIds(new Set(result.approvedLeaveIds))
+      setCourseSummaries(result.summaries)
       setLoading(false)
     } catch (saveError) {
       setError(errorMessage(saveError))
@@ -483,7 +498,10 @@ function TeacherMarkAttendance({ profile }: { profile: UserProfile }) {
             onClick={() => {
               setDrafts(Object.fromEntries(students.map((student) => [
                 student.id,
-                { status: 'present', note: drafts[student.id]?.note ?? '' },
+                {
+                  status: approvedLeaveStudentIds.has(student.id) ? 'leave' : 'present',
+                  note: drafts[student.id]?.note ?? '',
+                },
               ])))
               setNotice('')
             }}
@@ -507,21 +525,27 @@ function TeacherMarkAttendance({ profile }: { profile: UserProfile }) {
       ) : (
         <div className="attendance-table-wrap">
           <table className="attendance-table">
-            <thead><tr><th>Student</th><th>Unique code</th><th>Status</th><th>Note</th></tr></thead>
+            <thead><tr><th>Student</th><th>Unique code</th><th>Attendance rate</th><th>Status</th><th>Note</th></tr></thead>
             <tbody>
               {students.map((student) => (
                 <tr key={student.id}>
                   <td><strong>{student.fullName}</strong><small>{student.email}</small></td>
                   <td>{student.uniqueCode ?? '—'}</td>
                   <td>
+                    {formattedPercentage(courseSummaries.find((summary) =>
+                      summary.studentId === student.id && summary.courseId === courseId,
+                    )?.attendancePercentage ?? null)}
+                  </td>
+                  <td>
                     <select
                       aria-label={`Attendance status for ${student.fullName}`}
                       value={drafts[student.id]?.status ?? ''}
-                      disabled={!editable}
+                      disabled={!editable || approvedLeaveStudentIds.has(student.id)}
                       onChange={(event) => updateDraft(student.id, { status: studentStatusFromSelect(event.target.value) })}
                     >
                       <option value="">Not marked</option>
                       {studentStatuses.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+                      {approvedLeaveStudentIds.has(student.id) && <option value="leave">Approved leave</option>}
                     </select>
                   </td>
                   <td>
@@ -529,7 +553,7 @@ function TeacherMarkAttendance({ profile }: { profile: UserProfile }) {
                       aria-label={`Attendance note for ${student.fullName}`}
                       maxLength={500}
                       value={drafts[student.id]?.note ?? ''}
-                      disabled={!editable}
+                      disabled={!editable || approvedLeaveStudentIds.has(student.id)}
                       placeholder="Optional note"
                       onChange={(event) => updateDraft(student.id, { note: event.target.value })}
                     />
@@ -547,11 +571,13 @@ function TeacherMarkAttendance({ profile }: { profile: UserProfile }) {
 function AdminStudentAttendance({ profile }: { profile: UserProfile }) {
   const [courses, setCourses] = useState<AttendanceCourse[]>([])
   const [records, setRecords] = useState<StudentAttendanceRecord[]>([])
+  const [summaries, setSummaries] = useState<StudentAttendanceSummary[]>([])
   const [attendanceDate, setAttendanceDate] = useState(utcDateAtOffset())
   const [courseFilter, setCourseFilter] = useState('all')
   const [rosterCourseId, setRosterCourseId] = useState('')
   const [rosterStudents, setRosterStudents] = useState<AttendanceStudent[]>([])
   const [rosterDrafts, setRosterDrafts] = useState<Record<string, AttendanceDraft>>({})
+  const [approvedLeaveStudentIds, setApprovedLeaveStudentIds] = useState<Set<string>>(new Set())
   const [search, setSearch] = useState('')
   const [drafts, setDrafts] = useState<Record<string, AttendanceDraft>>({})
   const [loading, setLoading] = useState(true)
@@ -565,12 +591,14 @@ function AdminStudentAttendance({ profile }: { profile: UserProfile }) {
     setLoading(true)
     setError('')
     try {
-      const [nextCourses, nextRecords] = await Promise.all([
+      const [nextCourses, nextRecords, nextSummaries] = await Promise.all([
         loadAttendanceCourses('admin', profile.id),
         loadAdminStudentAttendanceRecords(),
+        loadStudentAttendanceSummaries(),
       ])
       setCourses(nextCourses)
       setRecords(nextRecords)
+      setSummaries(nextSummaries)
       if (!nextCourses.length) setRosterLoading(false)
       setRosterCourseId((current) =>
         nextCourses.some((course) => course.id === current) ? current : nextCourses[0]?.id ?? '',
@@ -590,13 +618,15 @@ function AdminStudentAttendance({ profile }: { profile: UserProfile }) {
     let active = true
     async function load() {
       try {
-        const [nextCourses, nextRecords] = await Promise.all([
+        const [nextCourses, nextRecords, nextSummaries] = await Promise.all([
           loadAttendanceCourses('admin', profile.id),
           loadAdminStudentAttendanceRecords(),
+          loadStudentAttendanceSummaries(),
         ])
         if (!active) return
         setCourses(nextCourses)
         setRecords(nextRecords)
+        setSummaries(nextSummaries)
         setRosterCourseId((current) =>
           nextCourses.some((course) => course.id === current) ? current : nextCourses[0]?.id ?? '',
         )
@@ -627,11 +657,22 @@ function AdminStudentAttendance({ profile }: { profile: UserProfile }) {
           loadCourseAttendanceForDate(rosterCourseId, attendanceDate),
         ])
         if (!active) return
+        const approvedLeaveIds = await loadApprovedStudentLeaveIds(
+          rosterCourseId,
+          attendanceDate,
+          nextStudents.map((student) => student.id),
+        )
+        if (!active) return
+        const approvedLeaveIdSet = new Set(approvedLeaveIds)
         const recordByStudent = new Map(attendance.map((record) => [record.studentId, record]))
         setRosterStudents(nextStudents)
+        setApprovedLeaveStudentIds(approvedLeaveIdSet)
         setRosterDrafts(Object.fromEntries(nextStudents.map((student) => {
           const existing = recordByStudent.get(student.id)
-          return [student.id, { status: existing?.status ?? '', note: existing?.note ?? '' }]
+          return [student.id, {
+            status: existing?.status ?? (approvedLeaveIdSet.has(student.id) ? 'leave' : ''),
+            note: existing?.note ?? '',
+          }]
         })))
       } catch (loadError) {
         if (active) setError(errorMessage(loadError))
@@ -656,37 +697,17 @@ function AdminStudentAttendance({ profile }: { profile: UserProfile }) {
       present: selectedDay.filter((record) => record.status === 'present').length,
       absent: selectedDay.filter((record) => record.status === 'absent').length,
       other: selectedDay.filter((record) => record.status === 'late' || record.status === 'excused').length,
+      leave: selectedDay.filter((record) => record.status === 'leave').length,
     }
   }, [attendanceDate, records])
 
   const lowAttendance = useMemo(() => {
-    const grouped = new Map<string, {
-      studentName: string
-      uniqueCode: string | null
-      courseTitle: string
-      total: number
-      presentOrLate: number
-    }>()
-    for (const record of records) {
-      const key = `${record.studentId}:${record.courseId}`
-      const summary = grouped.get(key) ?? {
-        studentName: record.studentName,
-        uniqueCode: record.studentUniqueCode,
-        courseTitle: record.courseTitle,
-        total: 0,
-        presentOrLate: 0,
-      }
-      summary.total += 1
-      if (record.status === 'present' || record.status === 'late') summary.presentOrLate += 1
-      grouped.set(key, summary)
-    }
-    return [...grouped.entries()].map(([id, summary]) => ({
-      id,
-      ...summary,
-      rate: percentage(summary.presentOrLate, summary.total),
-    })).filter((summary) => summary.rate !== null && summary.rate < 75)
-      .sort((left, right) => (left.rate ?? 0) - (right.rate ?? 0))
-  }, [records])
+    return summaries
+      .filter((summary) => summary.courseId !== null
+        && summary.attendancePercentage !== null
+        && summary.attendancePercentage < 75)
+      .sort((left, right) => (left.attendancePercentage ?? 0) - (right.attendancePercentage ?? 0))
+  }, [summaries])
 
   async function saveRecord(record: StudentAttendanceRecord) {
     const draft = drafts[record.id]
@@ -769,6 +790,7 @@ function AdminStudentAttendance({ profile }: { profile: UserProfile }) {
         <MetricCard icon={CheckCircle2} label="Present on selected date" value={dailyCounts.present} />
         <MetricCard icon={AlertTriangle} label="Absent on selected date" value={dailyCounts.absent} tone="amber" />
         <MetricCard icon={Activity} label="Late or excused" value={dailyCounts.other} tone="blue" />
+        <MetricCard icon={CalendarDays} label="Approved leave" value={dailyCounts.leave} />
       </section>
       <section className="attendance-section">
         <div className="attendance-section-heading">
@@ -797,7 +819,10 @@ function AdminStudentAttendance({ profile }: { profile: UserProfile }) {
               onClick={() => {
                 setRosterDrafts(Object.fromEntries(rosterStudents.map((student) => [
                   student.id,
-                  { status: 'present', note: rosterDrafts[student.id]?.note ?? '' },
+                  {
+                    status: approvedLeaveStudentIds.has(student.id) ? 'leave' : 'present',
+                    note: rosterDrafts[student.id]?.note ?? '',
+                  },
                 ])))
                 setNotice('')
               }}
@@ -824,6 +849,7 @@ function AdminStudentAttendance({ profile }: { profile: UserProfile }) {
                       <select
                         aria-label={`Attendance status for ${student.fullName}`}
                         value={rosterDrafts[student.id]?.status ?? ''}
+                        disabled={approvedLeaveStudentIds.has(student.id)}
                         onChange={(event) => setRosterDrafts((current) => ({
                           ...current,
                           [student.id]: {
@@ -834,6 +860,7 @@ function AdminStudentAttendance({ profile }: { profile: UserProfile }) {
                       >
                         <option value="">Not marked</option>
                         {studentStatuses.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+                        {approvedLeaveStudentIds.has(student.id) && <option value="leave">Approved leave</option>}
                       </select>
                     </td>
                     <td>
@@ -841,6 +868,7 @@ function AdminStudentAttendance({ profile }: { profile: UserProfile }) {
                         aria-label={`Attendance note for ${student.fullName}`}
                         maxLength={500}
                         value={rosterDrafts[student.id]?.note ?? ''}
+                        disabled={approvedLeaveStudentIds.has(student.id)}
                         placeholder="Optional note"
                         onChange={(event) => setRosterDrafts((current) => ({
                           ...current,
@@ -870,10 +898,10 @@ function AdminStudentAttendance({ profile }: { profile: UserProfile }) {
         ) : (
           <div className="attendance-alert-list">
             {lowAttendance.slice(0, 8).map((item) => (
-              <div className="attendance-alert-row" key={item.id}>
+              <div className="attendance-alert-row" key={`${item.studentId}:${item.courseId}`}>
                 <AlertTriangle size={16} />
-                <span><strong>{item.studentName}</strong> · {item.uniqueCode ?? 'No unique code'} · {item.courseTitle}</span>
-                <strong>{formattedPercentage(item.rate)}</strong>
+                <span><strong>{item.studentName}</strong> · {item.studentUniqueCode ?? 'No unique code'} · {item.courseTitle}</span>
+                <strong>{formattedPercentage(item.attendancePercentage)}</strong>
               </div>
             ))}
           </div>
@@ -923,6 +951,7 @@ function AdminStudentAttendance({ profile }: { profile: UserProfile }) {
                       <select
                         aria-label={`Attendance status for ${record.studentName}`}
                         value={drafts[record.id]?.status ?? record.status}
+                        disabled={record.status === 'leave'}
                         onChange={(event) => setDrafts((current) => ({
                           ...current,
                           [record.id]: {
@@ -932,6 +961,7 @@ function AdminStudentAttendance({ profile }: { profile: UserProfile }) {
                         }))}
                       >
                         {studentStatuses.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+                        {record.status === 'leave' && <option value="leave">Approved leave</option>}
                       </select>
                     </td>
                     <td>
@@ -939,6 +969,7 @@ function AdminStudentAttendance({ profile }: { profile: UserProfile }) {
                         aria-label={`Attendance note for ${record.studentName}`}
                         maxLength={500}
                         value={drafts[record.id]?.note ?? ''}
+                        disabled={record.status === 'leave'}
                         onChange={(event) => setDrafts((current) => ({
                           ...current,
                           [record.id]: {
@@ -949,7 +980,7 @@ function AdminStudentAttendance({ profile }: { profile: UserProfile }) {
                       />
                     </td>
                     <td>
-                      <button className="small-action" type="button" disabled={savingId === record.id} onClick={() => void saveRecord(record)}>
+                      <button className="small-action" type="button" disabled={savingId === record.id || record.status === 'leave'} onClick={() => void saveRecord(record)}>
                         <Save size={14} /> {savingId === record.id ? 'Saving…' : 'Save'}
                       </button>
                     </td>

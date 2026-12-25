@@ -1,4 +1,4 @@
-export type StudentAttendanceStatus = 'present' | 'absent' | 'late' | 'excused'
+export type StudentAttendanceStatus = 'present' | 'absent' | 'late' | 'excused' | 'leave'
 
 export interface AttendanceCourse {
   id: string

@@ -60,6 +60,7 @@ import {
   type LearningWorkflowSection,
 } from './LearningWorkflowModule'
 import { AttendanceModule, type AttendanceSection } from './AttendanceModule'
+import { StudentLeaveModule } from './StudentLeaveModule'
 import { CodingExerciseModule } from './CodingExerciseModule'
 import { CourseCatalogCard } from '../components/CourseCatalogCard'
 import {
@@ -113,6 +114,7 @@ const navigation: Record<PortalRole, NavItem[]> = {
     { id: 'certificates', label: 'Certificates', icon: Award },
     { id: 'announcements', label: 'Announcements', icon: Bell },
     { id: 'student-attendance', label: 'Student Attendance', icon: ClipboardCheck },
+    { id: 'student-leaves', label: 'Student Leave Requests', icon: CalendarDays },
     { id: 'teacher-attendance', label: 'Teacher Attendance', icon: CalendarDays },
     { id: 'calendar', label: 'Calendar', icon: CalendarDays },
     { id: 'notifications', label: 'Notifications', icon: Bell },
@@ -133,6 +135,7 @@ const navigation: Record<PortalRole, NavItem[]> = {
     { id: 'results', label: 'Results', icon: Activity },
     { id: 'student-progress', label: 'Student Progress', icon: Activity },
     { id: 'attendance', label: 'Attendance', icon: ClipboardCheck },
+    { id: 'student-leaves', label: 'Student Leave Requests', icon: CalendarDays },
     { id: 'my-attendance', label: 'My Attendance', icon: CalendarDays },
     { id: 'announcements', label: 'Announcements', icon: Bell },
     { id: 'calendar', label: 'Calendar', icon: CalendarDays },
@@ -154,6 +157,7 @@ const navigation: Record<PortalRole, NavItem[]> = {
     { id: 'results', label: 'Results', icon: Activity },
     { id: 'course-progress', label: 'Course Progress', icon: Activity },
     { id: 'attendance', label: 'Attendance', icon: ClipboardCheck },
+    { id: 'leave-requests', label: 'Leave Requests', icon: CalendarDays },
     { id: 'certificates', label: 'Certificates', icon: Award },
     { id: 'announcements', label: 'Announcements', icon: Bell },
     { id: 'calendar', label: 'Calendar', icon: CalendarDays },
@@ -202,6 +206,11 @@ const attendanceSections = new Set<AttendanceSection>([
 
 function isAttendanceSection(section: string): section is AttendanceSection {
   return attendanceSections.has(section as AttendanceSection)
+}
+
+function isStudentLeaveSection(role: PortalRole, section: string): boolean {
+  return (role === 'student' && section === 'leave-requests')
+    || ((role === 'admin' || role === 'teacher') && section === 'student-leaves')
 }
 
 function isAdminOperationsSection(section: string): section is AdminOperationsSection {
@@ -378,6 +387,11 @@ function sectionDescription(role: PortalRole, section: string) {
     return role === 'teacher'
       ? 'Review your read-only daily attendance and monthly summary.'
       : 'Record daily attendance for approved teachers and review monthly summaries.'
+  }
+  if (section === 'student-leaves' || section === 'leave-requests') {
+    return role === 'student'
+      ? 'Submit a leave request and track its approval status.'
+      : 'Review Student leave requests with attendance-safe approval decisions.'
   }
   if (section === 'announcements') return role === 'student'
     ? 'Stay up to date with institute and course announcements.'
@@ -801,6 +815,7 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
     if (
       isLearningWorkflowSection(role, section)
       || isAttendanceSection(section)
+      || isStudentLeaveSection(role, section)
       || (section === 'coding-exercises' && (role === 'student' || role === 'teacher'))
     ) return
 
@@ -2052,6 +2067,11 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
               />
             </section>
           )}
+          {isStudentLeaveSection(role, section) && (
+            <section className="data-panel student-leave-module-panel">
+              <StudentLeaveModule profile={profile} role={role} />
+            </section>
+          )}
           {isLearningWorkflowSection(role, section) && (
             <section className="data-panel learning-workflow-panel">
               <LearningWorkflowModule
@@ -2079,6 +2099,7 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
           {section !== 'dashboard' &&
             !isAssessmentSection(section) &&
             !isAttendanceSection(section) &&
+            !isStudentLeaveSection(role, section) &&
             !isLearningWorkflowSection(role, section) &&
             !(section === 'coding-exercises' && (role === 'student' || role === 'teacher')) &&
             !(role === 'admin' && isAdminOperationsSection(section)) &&
