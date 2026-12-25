@@ -1,23 +1,21 @@
 import { useEffect, useState } from 'react'
 import { ArrowLeft, BadgeCheck, ShieldAlert } from 'lucide-react'
 import { Link, useParams } from 'react-router-dom'
-import { supabase } from '../lib/supabase'
+import { verifyCertificateCode } from '../services/certificateService'
 
 interface VerifiedCertificate {
-  is_valid: boolean
-  certificate_id: string
-  student_name: string
-  student_code: string | null
-  course_title: string
-  completion_date: string
-  institute_name: string
-  status: 'active' | 'revoked'
+  verification_status: 'valid' | 'revoked' | 'not_found'
+  certificate_code: string
+  student_name_snapshot: string | null
+  course_title_snapshot: string | null
+  certificate_type: 'completion' | 'excellence' | 'participation' | null
+  approved_at: string | null
+  revoked_at: string | null
 }
 
-function formatCompletionDate(value: string) {
-  const date = /^\d{4}-\d{2}-\d{2}$/.test(value)
-    ? new Date(`${value}T12:00:00`)
-    : new Date(value)
+function formatDate(value: string | null) {
+  if (!value) return '—'
+  const date = new Date(value)
   if (Number.isNaN(date.getTime())) return value
   return new Intl.DateTimeFormat(undefined, {
     year: 'numeric',
@@ -35,48 +33,29 @@ function CertificateVerificationPage() {
   useEffect(() => {
     let active = true
     async function verify() {
-      if (!supabase) {
-        setError('Certificate verification is not configured.')
-        setLoading(false)
-        return
-      }
-
-      const { data, error: verifyError } = await supabase.rpc(
-        'verify_certificate',
-        { p_certificate_id: certificateId },
-      )
-
-      if (!active) return
-      if (verifyError) {
-        setError(`Could not verify this certificate: ${verifyError.message}`)
-        setLoading(false)
-        return
-      }
-
-      const row = Array.isArray(data) ? data[0] : null
-      if (
-        typeof row === 'object' &&
-        row !== null &&
-        typeof row.certificate_id === 'string' &&
-        typeof row.student_name === 'string' &&
-        (typeof row.student_code === 'string' || row.student_code === null) &&
-        typeof row.course_title === 'string' &&
-        typeof row.completion_date === 'string' &&
-        typeof row.institute_name === 'string' &&
-        (row.status === 'active' || row.status === 'revoked')
-      ) {
+      try {
+        const verified = await verifyCertificateCode(certificateId)
+        if (!active) return
+        setCertificate(verified)
+      } catch (verifyError) {
+        if (!active) return
+        setError(
+          verifyError instanceof Error
+            ? verifyError.message
+            : 'Could not verify this certificate.',
+        )
         setCertificate({
-          is_valid: row.is_valid === true,
-          certificate_id: row.certificate_id,
-          student_name: row.student_name,
-          student_code: row.student_code,
-          course_title: row.course_title,
-          completion_date: row.completion_date,
-          institute_name: row.institute_name,
-          status: row.status,
+          verification_status: 'not_found',
+          certificate_code: certificateId,
+          student_name_snapshot: null,
+          course_title_snapshot: null,
+          certificate_type: null,
+          approved_at: null,
+          revoked_at: null,
         })
+      } finally {
+        if (active) setLoading(false)
       }
-      setLoading(false)
     }
     void verify()
     return () => {
@@ -84,7 +63,7 @@ function CertificateVerificationPage() {
     }
   }, [certificateId])
 
-  const valid = certificate?.is_valid === true
+  const valid = certificate?.verification_status === 'valid'
   return (
     <main className="system-state-page">
       <section className="approval-card certificate-verification" aria-live="polite">
@@ -99,13 +78,14 @@ function CertificateVerificationPage() {
           <div className="notice notice-error" role="alert">{error}</div>
         ) : certificate ? (
           <dl className="approval-details">
-            <div><dt>Certificate ID</dt><dd>{certificate.certificate_id}</dd></div>
-            <div><dt>Student</dt><dd>{certificate.student_name}</dd></div>
-            {certificate.student_code && <div><dt>Student ID</dt><dd>{certificate.student_code}</dd></div>}
-            <div><dt>Course</dt><dd>{certificate.course_title}</dd></div>
-            <div><dt>Completed</dt><dd>{formatCompletionDate(certificate.completion_date)}</dd></div>
-            <div><dt>Institute</dt><dd>{certificate.institute_name}</dd></div>
-            {!valid && <div><dt>Status</dt><dd>Revoked</dd></div>}
+            <div><dt>Certificate ID</dt><dd>{certificate.certificate_code}</dd></div>
+            <div><dt>Student</dt><dd>{certificate.student_name_snapshot ?? 'Not available'}</dd></div>
+            <div><dt>Course</dt><dd>{certificate.course_title_snapshot ?? 'Not available'}</dd></div>
+            <div><dt>Certificate type</dt><dd>{certificate.certificate_type ?? 'Not available'}</dd></div>
+            <div><dt>Approved</dt><dd>{formatDate(certificate.approved_at)}</dd></div>
+            {certificate.verification_status === 'revoked' && (
+              <div><dt>Revoked</dt><dd>{formatDate(certificate.revoked_at)}</dd></div>
+            )}
           </dl>
         ) : !loading ? (
           <p className="approval-description">

@@ -18,9 +18,11 @@ Responsive role-based LMS for App Development training. The active application u
    This creates the unified assessments/submissions model, server-side deadline/timer enforcement, private submission Storage policies, grading weights, publishable batch results, and audit logging.
 5. Run [`supabase/migrations/announcements_module.sql`](./supabase/migrations/announcements_module.sql) in the Supabase **SQL Editor**.
    This creates the unified Admin/Teacher announcement model, batch visibility, read tracking, indexes, updated-at trigger, and RLS policies.
-6. In **Authentication → URL Configuration**, set the local Site URL to `http://localhost:5173` and allow the redirect URL `http://localhost:5173/reset-password` (add your deployed URLs when hosting). Keep Email confirmation enabled so users verify their address before signing in.
-7. Copy `frontend/.env.example` to `frontend/.env.local` and set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. These are public client values. **Never** use a service-role or `sb_secret_` key in a `VITE_*` variable.
-8. In `frontend/`, run `npm install`, then `npm run dev`. Open the Vite URL shown in the terminal.
+6. Run [`supabase/migrations/certificates_module.sql`](./supabase/migrations/certificates_module.sql) in the Supabase **SQL Editor**.
+   This extends the existing certificate register with pending approval, snapshots, unique codes/hash, public verification RPC, private PDF storage, and RLS.
+7. In **Authentication → URL Configuration**, set the local Site URL to `http://localhost:5173` and allow the redirect URL `http://localhost:5173/reset-password` (add your deployed URLs when hosting). Keep Email confirmation enabled so users verify their address before signing in.
+8. Copy `frontend/.env.example` to `frontend/.env.local` and set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. These are public client values. **Never** use a service-role or `sb_secret_` key in a `VITE_*` variable.
+9. In `frontend/`, run `npm install`, then `npm run dev`. Open the Vite URL shown in the terminal.
 
 Vite reads `frontend/.env.local` at startup. Restart the dev server after changing it. Do not use VS Code Live Server for this React/Vite application.
 
@@ -52,6 +54,7 @@ Deploy the function with the Supabase CLI from the repository root:
 ```powershell
 supabase functions deploy admin-create-user
 supabase functions deploy admin-delete-user
+supabase functions deploy admin-approve-certificate
 ```
 
 The hosted Supabase Edge Function supplies `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `SUPABASE_SERVICE_ROLE_KEY`; configure `FRONTEND_ORIGIN` for the deployed application as needed. The service-role key remains server-side. Do not add it to frontend env files or source control.
@@ -66,7 +69,7 @@ Implemented: Supabase Auth signup/login/password recovery/logout, role and appro
 
 Calendar is no longer exposed in the portal navigation. Its database table and policies remain in the schema so existing calendar data is not deleted.
 
-If the schema was already installed, re-run [`database/schema.sql`](./database/schema.sql) after updating the app. The idempotent script adds certificate completion-audit fields, backfills existing certificate records, and installs server-side checks for approved learners and course enrollments.
+If you re-run [`database/schema.sql`](./database/schema.sql) after it has already been installed, re-run the module migrations above afterward in the same order. In particular, `certificates_module.sql` must be run after the base schema because it replaces the legacy public verifier and removes the old certificate policy/issue trigger.
 
 ## Multi-course identities and assignments
 

@@ -42,6 +42,7 @@ import logoUrl from '../../../assets/logo.jpg'
 import logoDataUrl from '../../../assets/logo.jpg?inline'
 import { StudentQuizPanel, TeacherQuizPanel } from './QuizWorkflows'
 import { AnnouncementModule } from './AnnouncementModule'
+import { CertificateModule } from './CertificateModule'
 import { loadUnreadAnnouncementCount } from '../services/announcementService'
 import {
   AssessmentModule,
@@ -1873,6 +1874,12 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
             </section>
           )}
 
+          {section === 'certificates' && (
+            <section className="data-panel certificate-module-panel">
+              <CertificateModule profile={profile} role={role} />
+            </section>
+          )}
+
           {isAssessmentSection(section) && (
             <section className="data-panel assessment-module-panel">
               <AssessmentModule
@@ -1886,6 +1893,7 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
           {section !== 'dashboard' &&
             !isAssessmentSection(section) &&
             !(section === 'announcements') &&
+            !(section === 'certificates') &&
             !((section === 'students' || section === 'teachers') && role === 'admin') &&
             !(section === 'courses' && role === 'admin') &&
             !(section === 'my-courses' && role === 'student') &&
