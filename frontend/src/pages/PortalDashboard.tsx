@@ -9,6 +9,7 @@ import {
   Bell,
   BookOpen,
   BookOpenCheck,
+  CalendarDays,
   Check,
   ChevronDown,
   ClipboardCheck,
@@ -21,6 +22,7 @@ import {
   LogOut,
   Menu,
   NotebookTabs,
+  Pencil,
   Plus,
   Search,
   Settings,
@@ -44,6 +46,11 @@ import { StudentQuizPanel, TeacherQuizPanel } from './QuizWorkflows'
 import { AnnouncementModule } from './AnnouncementModule'
 import { CertificateModule } from './CertificateModule'
 import { loadUnreadAnnouncementCount } from '../services/announcementService'
+import {
+  AdminOperationsModule,
+  type AdminOperationsSection,
+} from './AdminOperationsModule'
+import { loadAdminUnreadNotificationCount } from '../services/adminOperationsService'
 import {
   AssessmentModule,
   type AssessmentSection,
@@ -82,6 +89,8 @@ const navigation: Record<PortalRole, NavItem[]> = {
     { id: 'results', label: 'Results', icon: Activity },
     { id: 'certificates', label: 'Certificates', icon: Award },
     { id: 'announcements', label: 'Announcements', icon: Bell },
+    { id: 'calendar', label: 'Calendar', icon: CalendarDays },
+    { id: 'notifications', label: 'Notifications', icon: Bell },
     { id: 'settings', label: 'Settings', icon: Settings },
   ],
   teacher: [
@@ -149,6 +158,10 @@ const assessmentSections = new Set<AssessmentSection>([
 
 function isAssessmentSection(section: string): section is AssessmentSection {
   return assessmentSections.has(section as AssessmentSection)
+}
+
+function isAdminOperationsSection(section: string): section is AdminOperationsSection {
+  return section === 'calendar' || section === 'notifications' || section === 'settings'
 }
 
 function isRow(value: unknown): value is Row {
@@ -296,7 +309,9 @@ function sectionDescription(role: PortalRole, section: string) {
   if (section === 'announcements') return role === 'student'
     ? 'Stay up to date with institute and course announcements.'
     : 'Share important updates with the right learning community.'
-  if (section === 'settings') return 'Review institute configuration and platform preferences.'
+  if (section === 'settings') return 'Manage institute configuration and platform preferences.'
+  if (section === 'calendar') return 'Manage institute events and review course assessment deadlines.'
+  if (section === 'notifications') return 'Send account notifications and monitor delivery and read status.'
   if (section === 'profile' || section === 'my-profile') return 'Keep your account details accurate and up to date.'
   if (section === 'course-progress') return 'Track your learning activity and completed lessons by course.'
   return 'Work with live records available to your account.'
@@ -470,12 +485,16 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
   const [courseTitle, setCourseTitle] = useState('')
   const [courseDescription, setCourseDescription] = useState('')
   const [courseCategory, setCourseCategory] = useState('')
+  const [courseDurationHours, setCourseDurationHours] = useState('')
+  const [courseStatus, setCourseStatus] = useState<'draft' | 'published' | 'archived'>('draft')
+  const [courseEditTarget, setCourseEditTarget] = useState<Row | null>(null)
   const [newCategoryName, setNewCategoryName] = useState('')
   const [enrollmentStatus, setEnrollmentStatus] = useState<Record<string, string>>({})
   const [userDeleteTarget, setUserDeleteTarget] = useState<Row | null>(null)
   const [userDeleteError, setUserDeleteError] = useState('')
   const [deletingUser, setDeletingUser] = useState(false)
   const [announcementUnreadCount, setAnnouncementUnreadCount] = useState(0)
+  const [adminNotificationUnreadCount, setAdminNotificationUnreadCount] = useState(0)
 
   const role = profile.role
   const items = navigation[role]
@@ -507,6 +526,25 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
       active = false
     }
   }, [profile.id])
+
+  const refreshAdminNotificationUnreadCount = useCallback(async () => {
+    if (role !== 'admin') return
+    try {
+      setAdminNotificationUnreadCount(await loadAdminUnreadNotificationCount())
+    } catch (countError) {
+      setError(
+        countError instanceof Error
+          ? countError.message
+          : 'Could not load notification read status.',
+      )
+    }
+  }, [role])
+
+  useEffect(() => {
+    if (role === 'admin') {
+      void Promise.resolve().then(refreshAdminNotificationUnreadCount)
+    }
+  }, [refreshAdminNotificationUnreadCount, role])
 
   const filteredCourses = useMemo(
     () =>
@@ -694,6 +732,7 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
   const loadSectionRows = useCallback(async () => {
     if (!supabase) return
     setRows([])
+    if (role === 'admin' && isAdminOperationsSection(section)) return
 
     let result:
       | { data: unknown; error: { message: string } | null }
@@ -756,7 +795,7 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
       } else {
         result = await supabase
           .from('courses')
-          .select('id, title, status, duration_hours, category_id, teacher_id, category:course_categories(name), teacher:profiles!courses_teacher_id_fkey(full_name,unique_code)')
+          .select('id, title, slug, description, thumbnail_path, status, duration_hours, category_id, teacher_id, category:course_categories(name), teacher:profiles!courses_teacher_id_fkey(full_name,unique_code)')
           .order('created_at', { ascending: false })
       }
     } else if (section === 'enrollments') {
@@ -1174,7 +1213,7 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
     setEnrollmentStatus((previous) => ({ ...previous, [courseId]: 'pending' }))
   }
 
-  async function createCourse(event: FormEvent<HTMLFormElement>) {
+  async function saveCourse(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!supabase || !courseCategory) {
       setError('Choose a course category first.')
@@ -1189,22 +1228,50 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
       setError('Enter a valid course title.')
       return
     }
+    const durationHours = courseDurationHours.trim() ? Number(courseDurationHours) : null
+    if (
+      durationHours !== null &&
+      (!Number.isFinite(durationHours) || durationHours < 0)
+    ) {
+      setError('Course duration must be a non-negative number.')
+      return
+    }
     setSaving(true)
     setError('')
-    const { error: insertError } = await supabase.from('courses').insert({
+    const values = {
       title: courseTitle.trim(),
       slug,
       description: courseDescription.trim(),
       category_id: courseCategory,
-      created_by: profile.id,
-      status: 'draft',
-    })
+      duration_hours: durationHours,
+      status: courseEditTarget ? courseStatus : 'draft',
+    }
+    let saveError: { code?: string; message: string } | null = null
+    if (courseEditTarget && typeof courseEditTarget.id === 'string') {
+      const result = await supabase
+        .from('courses')
+        .update(values)
+        .eq('id', courseEditTarget.id)
+        .select('id')
+        .maybeSingle()
+      saveError = result.error
+      if (!result.error && !result.data) {
+        saveError = { message: 'The course could not be found or updated.' }
+      }
+    } else {
+      const result = await supabase
+        .from('courses')
+        .insert({ ...values, created_by: profile.id })
+      saveError = result.error
+    }
     setSaving(false)
-    if (insertError) {
-      setError(insertError.code === '23505' ? 'A course with this title already exists.' : insertError.message)
+    if (saveError) {
+      setError(saveError.code === '23505'
+        ? 'A course with this title already exists.'
+        : saveError.message)
       return
     }
-    setNotice('Course created as a draft.')
+    setNotice(courseEditTarget ? 'Course updated.' : 'Course created as a draft.')
     closeCourseForm()
     await refresh()
   }
@@ -1212,10 +1279,36 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
   function closeCourseForm() {
     if (saving) return
     setCourseFormOpen(false)
+    setCourseEditTarget(null)
     setCourseTitle('')
     setCourseDescription('')
     setCourseCategory('')
+    setCourseDurationHours('')
+    setCourseStatus('draft')
     setError('')
+  }
+
+  function editCourse(row: Row) {
+    if (
+      typeof row.id !== 'string'
+      || typeof row.title !== 'string'
+      || typeof row.category_id !== 'string'
+    ) {
+      setError('This course record is incomplete and cannot be edited.')
+      return
+    }
+    setError('')
+    setCourseEditTarget(row)
+    setCourseTitle(row.title)
+    setCourseDescription(typeof row.description === 'string' ? row.description : '')
+    setCourseCategory(row.category_id)
+    setCourseDurationHours(
+      typeof row.duration_hours === 'number' ? String(row.duration_hours) : '',
+    )
+    setCourseStatus(
+      row.status === 'published' || row.status === 'archived' ? row.status : 'draft',
+    )
+    setCourseFormOpen(true)
   }
 
   async function createCategory(event: FormEvent<HTMLFormElement>) {
@@ -1264,7 +1357,7 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
       return ['full_name', 'unique_code', 'email', 'approval_status', 'created_at', 'actions']
     }
     if (section === 'courses') {
-      return ['title', 'category', 'teacher', 'status', 'duration_hours']
+      return ['title', 'category', 'teacher', 'status', 'duration_hours', 'actions']
     }
     if (section === 'my-courses') return ['title', 'category', 'status', 'duration_hours']
     if (section === 'enrollments') return ['student', 'course', 'status', 'requested_at']
@@ -1384,6 +1477,9 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
               <span>{label}</span>
               {id === 'announcements' && announcementUnreadCount > 0 && (
                 <span className="sidebar-unread-badge">{announcementUnreadCount}</span>
+              )}
+              {id === 'notifications' && adminNotificationUnreadCount > 0 && (
+                <span className="sidebar-unread-badge">{adminNotificationUnreadCount}</span>
               )}
             </NavLink>
           ))}
@@ -1708,7 +1804,23 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
                 courses={courses}
                 onChanged={() => void refresh(false)}
               />
-              {renderTable(rows, tableColumns, loading, sectionEmptyState(role, section), activeItem.icon)}
+              {renderTable(
+                rows,
+                tableColumns,
+                loading,
+                sectionEmptyState(role, section),
+                activeItem.icon,
+                (row) => (
+                  <button
+                    aria-label={`Edit ${displayCell(row.title)}`}
+                    className="small-action"
+                    onClick={() => editCourse(row)}
+                    type="button"
+                  >
+                    <Pencil size={14} /> Edit
+                  </button>
+                ),
+              )}
               {!loading && rows.some((row) => row.status === 'draft') && (
                 <div className="approval-row-list">
                   {rows.filter((row) => row.status === 'draft').map((row) => (
@@ -1889,9 +2001,19 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
               />
             </section>
           )}
+          {role === 'admin' && isAdminOperationsSection(section) && (
+            <section className="data-panel admin-operations-panel">
+              <AdminOperationsModule
+                onNotificationsChanged={() => void refreshAdminNotificationUnreadCount()}
+                profile={profile}
+                section={section}
+              />
+            </section>
+          )}
 
           {section !== 'dashboard' &&
             !isAssessmentSection(section) &&
+            !(role === 'admin' && isAdminOperationsSection(section)) &&
             !(section === 'announcements') &&
             !(section === 'certificates') &&
             !((section === 'students' || section === 'teachers') && role === 'admin') &&
@@ -2228,11 +2350,13 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
       {courseFormOpen && section === 'courses' && (
         <DashboardModal
           closeDisabled={saving}
-          description="Add a course to the catalog. New courses are saved as drafts until you publish them."
+          description={courseEditTarget
+            ? 'Update the course catalog details and visibility without changing its enrollments or learning records.'
+            : 'Add a course to the catalog. New courses are saved as drafts until you publish them.'}
           onClose={closeCourseForm}
-          title="Create a course"
+          title={courseEditTarget ? 'Edit course' : 'Create a course'}
         >
-          <form className="dashboard-form dashboard-modal-form" onSubmit={createCourse}>
+          <form className="dashboard-form dashboard-modal-form" onSubmit={saveCourse}>
             {error && <div className="dashboard-alert dashboard-alert-error modal-form-error" role="alert">{error}</div>}
             <label className="dashboard-form-wide">
               Course title
@@ -2265,12 +2389,41 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
                 value={courseDescription}
               />
             </label>
+            <label className="dashboard-form-wide">
+              Duration (hours)
+              <input
+                min="0"
+                onChange={(event) => setCourseDurationHours(event.target.value)}
+                step="0.5"
+                type="number"
+                value={courseDurationHours}
+              />
+            </label>
+            {courseEditTarget && (
+              <label className="dashboard-form-wide">
+                Course status
+                <select
+                  onChange={(event) =>
+                    setCourseStatus(event.target.value as typeof courseStatus)
+                  }
+                  value={courseStatus}
+                >
+                  <option value="draft">Draft</option>
+                  <option value="published">Published</option>
+                  <option value="archived">Archived</option>
+                </select>
+              </label>
+            )}
             <div className="dashboard-form-actions">
               <button className="dashboard-secondary-button" disabled={saving} onClick={closeCourseForm} type="button">
                 Cancel
               </button>
               <button className="dashboard-primary-button" disabled={saving || categories.length === 0} type="submit">
-                {saving ? 'Saving…' : 'Create draft course'}
+                {saving
+                  ? 'Saving…'
+                  : courseEditTarget
+                    ? 'Save course'
+                    : 'Create draft course'}
               </button>
             </div>
             {categories.length === 0 && (

@@ -2659,6 +2659,20 @@ input:focus-visible {
   }
 
   @media (max-width: 760px) {
+    .admin-operations-heading,
+    .admin-operation-list-heading {
+      align-items: stretch;
+      flex-direction: column;
+    }
+
+    .admin-operation-card {
+      flex-direction: column;
+    }
+
+    .admin-operation-actions {
+      width: 100%;
+    }
+
     .dashboard-sidebar {
       width: min(290px, calc(100vw - 45px));
       transform: translateX(-102%);
@@ -3557,6 +3571,188 @@ input:focus-visible {
   color: #61768a;
   font-size: 9px;
   font-weight: 700;
+}
+
+.admin-operations {
+  display: grid;
+  gap: 18px;
+}
+
+.admin-operations-heading,
+.admin-operation-list-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.admin-operations-heading h2,
+.admin-operation-list-heading h3 {
+  margin: 0;
+  color: #17283f;
+}
+
+.admin-operations-heading h2 {
+  font-size: 19px;
+}
+
+.admin-operation-list-heading h3 {
+  font-size: 15px;
+}
+
+.admin-operations-heading p {
+  margin: 5px 0 0;
+  color: #718194;
+  font-size: 12px;
+}
+
+.admin-operations-heading > label,
+.admin-operation-list-heading > label {
+  display: grid;
+  gap: 5px;
+  color: #60758a;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.admin-operation-summary,
+.admin-operation-meta,
+.admin-notification-recipient {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+
+.admin-operation-summary {
+  padding: 8px 11px;
+  border: 1px solid #dce8ee;
+  border-radius: 9px;
+  color: #356179;
+  background: #f4fafb;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.admin-operation-form {
+  margin: 0;
+}
+
+.admin-operation-form > .notice {
+  grid-column: 1 / -1;
+}
+
+.admin-operation-form .dashboard-form-actions {
+  justify-content: flex-start;
+}
+
+.admin-setting-json,
+.admin-setting-card pre {
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 12px;
+}
+
+.admin-operation-list-heading {
+  margin-top: 3px;
+}
+
+.admin-operation-card-list {
+  display: grid;
+  gap: 10px;
+}
+
+.admin-operation-card {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 15px;
+  border: 1px solid #e2eaf0;
+  border-radius: 11px;
+  background: #fff;
+}
+
+.admin-operation-card-main {
+  display: grid;
+  min-width: 0;
+  gap: 7px;
+}
+
+.admin-operation-card-main h3 {
+  margin: 0;
+  color: #1b3048;
+  font-size: 14px;
+}
+
+.admin-operation-card-main p {
+  margin: 0;
+  color: #63778a;
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.admin-operation-card-main > time,
+.admin-operation-meta {
+  color: #718296;
+  font-size: 10px;
+}
+
+.admin-operation-meta time {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.admin-operation-tag {
+  width: fit-content;
+  padding: 4px 7px;
+  border-radius: 99px;
+  color: #266d69;
+  background: #e9f7f4;
+  font-size: 9px;
+  font-weight: 750;
+  text-transform: uppercase;
+}
+
+.admin-operation-tag-deadline {
+  color: #805817;
+  background: #fff5df;
+}
+
+.admin-operation-actions {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.admin-setting-card pre {
+  max-width: 720px;
+  max-height: 220px;
+  margin: 0;
+  padding: 10px;
+  overflow: auto;
+  border: 1px solid #edf1f4;
+  border-radius: 7px;
+  color: #425a70;
+  background: #f8fafb;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.admin-notification-recipient strong {
+  color: #263d55;
+  font-size: 12px;
+}
+
+.admin-notification-recipient > span:not(.status-pill) {
+  color: #738498;
+  font-size: 10px;
+}
+
+.admin-notification-card .admin-operation-card-main {
+  flex: 1;
 }
 
 .sidebar-unread-badge,

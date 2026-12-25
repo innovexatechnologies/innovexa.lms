@@ -20,9 +20,11 @@ Responsive role-based LMS for App Development training. The active application u
    This creates the unified Admin/Teacher announcement model, batch visibility, read tracking, indexes, updated-at trigger, and RLS policies.
 6. Run [`supabase/migrations/certificates_module.sql`](./supabase/migrations/certificates_module.sql) in the Supabase **SQL Editor**.
    This extends the existing certificate register with pending approval, snapshots, unique codes/hash, public verification RPC, private PDF storage, and RLS.
-7. In **Authentication → URL Configuration**, set the local Site URL to `http://localhost:5173` and allow the redirect URL `http://localhost:5173/reset-password` (add your deployed URLs when hosting). Keep Email confirmation enabled so users verify their address before signing in.
-8. Copy `frontend/.env.example` to `frontend/.env.local` and set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. These are public client values. **Never** use a service-role or `sb_secret_` key in a `VITE_*` variable.
-9. In `frontend/`, run `npm install`, then `npm run dev`. Open the Vite URL shown in the terminal.
+7. Run [`supabase/migrations/admin_panel_operations.sql`](./supabase/migrations/admin_panel_operations.sql) in the Supabase **SQL Editor**.
+   This enables the Admin calendar, editable institute settings, and role-targeted notification delivery/read monitoring, including the notification RPC and RLS policies.
+8. In **Authentication → URL Configuration**, set the local Site URL to `http://localhost:5173` and allow the redirect URL `http://localhost:5173/reset-password` (add your deployed URLs when hosting). Keep Email confirmation enabled so users verify their address before signing in.
+9. Copy `frontend/.env.example` to `frontend/.env.local` and set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. These are public client values. **Never** use a service-role or `sb_secret_` key in a `VITE_*` variable.
+10. In `frontend/`, run `npm install`, then `npm run dev`. Open the Vite URL shown in the terminal.
 
 Vite reads `frontend/.env.local` at startup. Restart the dev server after changing it. Do not use VS Code Live Server for this React/Vite application.
 
@@ -65,9 +67,9 @@ The earlier setup created a private custom `public.users` table and a non-Supaba
 
 ## Current implementation coverage
 
-Implemented: Supabase Auth signup/login/password recovery/logout, role and approval route guards, pending/rejected account pages, RLS-backed Admin approval queues and enrollment decisions, data-driven course categories/course creation, teacher assignment, course publishing, learner enrollment requests, scoped live dashboard data, profile editing, teacher lesson/module publishing with protected material uploads, student lesson progress, assignment/project create-submit-download-grade workflows, teacher quiz authoring, timed student quiz attempts with protected answer keys and automatic MCQ/True-False marks, transactional manual short-answer grading, Admin certificate issue/revoke with completion-confirmation audit, student certificate views, branded local PDF generation with QR verification links, public certificate verification, and announcements.
+Implemented: Supabase Auth signup/login/password recovery/logout, role and approval route guards, pending/rejected account pages, RLS-backed Admin approval queues and enrollment decisions, data-driven course categories/course creation/editing, teacher assignment, course publishing/archive, learner enrollment requests, editable institute settings, Admin calendar events and assessment-deadline monitoring, role-targeted Admin notifications with read monitoring, scoped live dashboard data, profile editing, teacher lesson/module publishing with protected material uploads, student lesson progress, assignment/project create-submit-download-grade workflows, teacher quiz authoring, timed student quiz attempts with protected answer keys and automatic MCQ/True-False marks, transactional manual short-answer grading, batch-weighted/publishable results, Admin certificate approval/issue/revoke with audit, student certificate views, downloadable PDFs with QR verification links, public certificate verification, and announcements.
 
-Calendar is no longer exposed in the portal navigation. Its database table and policies remain in the schema so existing calendar data is not deleted.
+The Admin calendar is exposed in the Admin navigation and combines managed events with assessment deadlines. Calendar views for Students and Teachers remain part of their subsequent panel work.
 
 If you re-run [`database/schema.sql`](./database/schema.sql) after it has already been installed, re-run the module migrations above afterward in the same order. In particular, `certificates_module.sql` must be run after the base schema because it replaces the legacy public verifier and removes the old certificate policy/issue trigger.
 
@@ -75,7 +77,7 @@ If you re-run [`database/schema.sql`](./database/schema.sql) after it has alread
 
 Each approved Student or Teacher keeps one Auth account and receives one immutable sequential `unique_code` (`INX-STU-0001` or `INX-TCH-0001`). That ID is assigned when the profile is approved and is shared across all courses. Students enroll in multiple courses through `enrollments`; each student/course pair is unique. A Teacher can teach multiple courses through `courses.teacher_id`, with one assigned teacher per course. No `course_teachers` table is used. The migration carries forward a legacy course assignment only when exactly one instructor was assigned; courses with multiple legacy instructors are left unassigned for an Admin to review. The legacy `course_instructors` table is retained but locked down rather than deleted.
 
-Still required before describing the LMS as complete: gradebook aggregation, coding-exercise execution, notification/read-state UX, and full institute-settings management. Some administrative editing and course-catalog workflows also remain. The SQL schema includes tables/policies for unfinished areas, but schema coverage does not mean those end-user workflows are complete. No live Supabase SQL/RLS or Edge Function workflow has been validated in this workspace.
+Still required before describing the LMS as complete: gradebook aggregation, coding-exercise execution, Student/Teacher notification inbox and read-state UX, and Student/Teacher calendar workflows. The Admin course catalog editing/archive, settings CRUD, calendar, and notification delivery/monitoring workflows are implemented. The SQL schema includes tables/policies for unfinished areas, but schema coverage does not mean those end-user workflows are complete. No live Supabase SQL/RLS or Edge Function workflow has been validated in this workspace.
 
 ## Validation
 
