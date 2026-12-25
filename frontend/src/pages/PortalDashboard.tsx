@@ -59,6 +59,7 @@ import {
   LearningWorkflowModule,
   type LearningWorkflowSection,
 } from './LearningWorkflowModule'
+import { AttendanceModule, type AttendanceSection } from './AttendanceModule'
 import { CodingExerciseModule } from './CodingExerciseModule'
 import { CourseCatalogCard } from '../components/CourseCatalogCard'
 import {
@@ -111,6 +112,8 @@ const navigation: Record<PortalRole, NavItem[]> = {
     { id: 'results', label: 'Results', icon: Activity },
     { id: 'certificates', label: 'Certificates', icon: Award },
     { id: 'announcements', label: 'Announcements', icon: Bell },
+    { id: 'student-attendance', label: 'Student Attendance', icon: ClipboardCheck },
+    { id: 'teacher-attendance', label: 'Teacher Attendance', icon: CalendarDays },
     { id: 'calendar', label: 'Calendar', icon: CalendarDays },
     { id: 'notifications', label: 'Notifications', icon: Bell },
     { id: 'settings', label: 'Settings', icon: Settings },
@@ -129,6 +132,8 @@ const navigation: Record<PortalRole, NavItem[]> = {
     { id: 'tests', label: 'Tests', icon: FileText },
     { id: 'results', label: 'Results', icon: Activity },
     { id: 'student-progress', label: 'Student Progress', icon: Activity },
+    { id: 'attendance', label: 'Attendance', icon: ClipboardCheck },
+    { id: 'my-attendance', label: 'My Attendance', icon: CalendarDays },
     { id: 'announcements', label: 'Announcements', icon: Bell },
     { id: 'calendar', label: 'Calendar', icon: CalendarDays },
     { id: 'notifications', label: 'Notifications', icon: Bell },
@@ -148,6 +153,7 @@ const navigation: Record<PortalRole, NavItem[]> = {
     { id: 'tests', label: 'Tests', icon: FileText },
     { id: 'results', label: 'Results', icon: Activity },
     { id: 'course-progress', label: 'Course Progress', icon: Activity },
+    { id: 'attendance', label: 'Attendance', icon: ClipboardCheck },
     { id: 'certificates', label: 'Certificates', icon: Award },
     { id: 'announcements', label: 'Announcements', icon: Bell },
     { id: 'calendar', label: 'Calendar', icon: CalendarDays },
@@ -185,6 +191,17 @@ const assessmentSections = new Set<AssessmentSection>([
 
 function isAssessmentSection(section: string): section is AssessmentSection {
   return assessmentSections.has(section as AssessmentSection)
+}
+
+const attendanceSections = new Set<AttendanceSection>([
+  'attendance',
+  'my-attendance',
+  'student-attendance',
+  'teacher-attendance',
+])
+
+function isAttendanceSection(section: string): section is AttendanceSection {
+  return attendanceSections.has(section as AttendanceSection)
 }
 
 function isAdminOperationsSection(section: string): section is AdminOperationsSection {
@@ -350,6 +367,18 @@ function sectionDescription(role: PortalRole, section: string) {
   if (section === 'certificates') return role === 'admin'
     ? 'Issue verified completion certificates and manage the certificate register.'
     : 'View, download, and verify your earned course certificates.'
+  if (section === 'attendance' || section === 'student-attendance') {
+    return role === 'student'
+      ? 'Review your daily attendance, course percentages, and attendance history.'
+      : role === 'teacher'
+        ? 'Mark attendance for students enrolled in your assigned courses.'
+        : 'Monitor student attendance, low-attendance alerts, and course records.'
+  }
+  if (section === 'teacher-attendance' || section === 'my-attendance') {
+    return role === 'teacher'
+      ? 'Review your read-only daily attendance and monthly summary.'
+      : 'Record daily attendance for approved teachers and review monthly summaries.'
+  }
   if (section === 'announcements') return role === 'student'
     ? 'Stay up to date with institute and course announcements.'
     : 'Share important updates with the right learning community.'
@@ -771,6 +800,7 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
     if (role === 'admin' && isAdminOperationsSection(section)) return
     if (
       isLearningWorkflowSection(role, section)
+      || isAttendanceSection(section)
       || (section === 'coding-exercises' && (role === 'student' || role === 'teacher'))
     ) return
 
@@ -1832,20 +1862,28 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
               ) : (
                 <div className="course-card-grid">
                   {courseCatalogItems.map((course) => (
-                    <CourseCatalogCard
-                      action={{
-                        label: 'Manage course',
-                        onClick: () => {
-                          setSelectedCategory(course.categoryId)
-                          setSelectedCourse(course.id)
-                          navigate(`${dashboardBase}/video-lectures`)
-                        },
-                      }}
-                      course={course}
-                      key={course.id}
-                      statusLabel={`Assigned · ${course.status}`}
-                      statusTone={course.status}
-                    />
+                    <div className="teacher-course-card-wrap" key={course.id}>
+                      <CourseCatalogCard
+                        action={{
+                          label: 'Manage course',
+                          onClick: () => {
+                            setSelectedCategory(course.categoryId)
+                            setSelectedCourse(course.id)
+                            navigate(`${dashboardBase}/video-lectures`)
+                          },
+                        }}
+                        course={course}
+                        statusLabel={`Assigned · ${course.status}`}
+                        statusTone={course.status}
+                      />
+                      <button
+                        className="small-action"
+                        type="button"
+                        onClick={() => navigate(`${dashboardBase}/attendance?courseId=${encodeURIComponent(course.id)}`)}
+                      >
+                        <ClipboardCheck size={15} /> Attendance
+                      </button>
+                    </div>
                   ))}
                 </div>
               )}
@@ -2005,6 +2043,15 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
               />
             </section>
           )}
+          {isAttendanceSection(section) && (
+            <section className="data-panel attendance-module-panel">
+              <AttendanceModule
+                profile={profile}
+                role={role}
+                section={section}
+              />
+            </section>
+          )}
           {isLearningWorkflowSection(role, section) && (
             <section className="data-panel learning-workflow-panel">
               <LearningWorkflowModule
@@ -2031,6 +2078,7 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
 
           {section !== 'dashboard' &&
             !isAssessmentSection(section) &&
+            !isAttendanceSection(section) &&
             !isLearningWorkflowSection(role, section) &&
             !(section === 'coding-exercises' && (role === 'student' || role === 'teacher')) &&
             !(role === 'admin' && isAdminOperationsSection(section)) &&
