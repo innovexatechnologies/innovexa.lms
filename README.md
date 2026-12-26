@@ -41,7 +41,7 @@ Responsive role-based LMS for App Development training. The active application u
 
 Vite reads `frontend/.env.local` at startup. Restart the dev server after changing it. Do not use VS Code Live Server for this React/Vite application.
 
-The public landing page offers Student and Teacher access only. Admins can open the dedicated sign-in page directly at `https://your-app.vercel.app/admin`; no Supabase SQL changes are needed for this route. Vercel serves the React app for direct routes using `frontend/vercel.json`.
+The public landing page offers Student and Teacher access only. Admins can open the dedicated sign-in page directly at `https://your-app.vercel.app/admin`; no Supabase SQL changes are needed for this route. Vercel serves direct routes using `frontend/vercel.json` when the project Root Directory is `frontend`, or the root-level `vercel.json` when the Root Directory is the repository.
 
 ## First Admin account
 
