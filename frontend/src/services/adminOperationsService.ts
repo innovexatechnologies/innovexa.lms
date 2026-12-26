@@ -10,6 +10,19 @@ export interface AdminCalendarItem {
   starts_at: string
   ends_at: string | null
   status: string | null
+  assessment_type: 'assignment' | 'project' | 'quiz' | 'test' | null
+  graded_count: number
+  pending_count: number
+  submitted_count: number
+  completion_status: 'submitted' | 'graded' | 'pending' | 'overdue' | null
+}
+
+export interface CalendarCourseTimeline {
+  id: string
+  title: string
+  startDate: string | null
+  endDate: string | null
+  durationMonths: number | null
 }
 
 export interface InstituteSetting {
@@ -56,19 +69,41 @@ function requireClient() {
 
 export async function loadAdminCalendar(): Promise<AdminCalendarItem[]> {
   const client = requireClient()
-  const [eventResult, deadlineResult] = await Promise.all([
+  const [eventResult, deadlineResult, submissionResult] = await Promise.all([
     client
       .from('calendar_events')
       .select('id,title,description,course_id,starts_at,ends_at,course:courses(title)')
       .order('starts_at'),
     client
       .from('assessments')
-      .select('id,title,description,batch_id,due_at,status,course:courses!assessments_batch_id_fkey(title)')
+      .select('id,title,description,batch_id,due_at,status,type,course:courses!assessments_batch_id_fkey(title)')
       .not('due_at', 'is', null)
       .order('due_at'),
+    client
+      .from('assessment_submissions')
+      .select('assessment_id,status'),
   ])
   if (eventResult.error) throw eventResult.error
   if (deadlineResult.error) throw deadlineResult.error
+  if (submissionResult.error) throw submissionResult.error
+
+  const submissionCounts = new Map<string, {
+    graded: number
+    pending: number
+    submitted: number
+  }>()
+  for (const row of rowsFrom(submissionResult.data)) {
+    if (typeof row.assessment_id !== 'string' || typeof row.status !== 'string') continue
+    const counts = submissionCounts.get(row.assessment_id) ?? {
+      graded: 0,
+      pending: 0,
+      submitted: 0,
+    }
+    if (row.status === 'graded') counts.graded += 1
+    else counts.pending += 1
+    if (row.status === 'submitted') counts.submitted += 1
+    submissionCounts.set(row.assessment_id, counts)
+  }
 
   const events: AdminCalendarItem[] = rowsFrom(eventResult.data).flatMap((row) => {
     if (
@@ -87,6 +122,11 @@ export async function loadAdminCalendar(): Promise<AdminCalendarItem[]> {
       starts_at: row.starts_at,
       ends_at: typeof row.ends_at === 'string' ? row.ends_at : null,
       status: null,
+      assessment_type: null,
+      graded_count: 0,
+      pending_count: 0,
+      submitted_count: 0,
+      completion_status: null,
     }]
   })
 
@@ -98,6 +138,12 @@ export async function loadAdminCalendar(): Promise<AdminCalendarItem[]> {
       || typeof row.batch_id !== 'string'
     ) return []
     const course = relation(row.course)
+    const counts = submissionCounts.get(row.id) ?? {
+      graded: 0,
+      pending: 0,
+      submitted: 0,
+    }
+    const assessmentType = row.type
     return [{
       id: row.id,
       kind: 'deadline',
@@ -108,6 +154,17 @@ export async function loadAdminCalendar(): Promise<AdminCalendarItem[]> {
       starts_at: row.due_at,
       ends_at: null,
       status: typeof row.status === 'string' ? row.status : null,
+      assessment_type:
+        assessmentType === 'assignment'
+        || assessmentType === 'project'
+        || assessmentType === 'quiz'
+        || assessmentType === 'test'
+          ? assessmentType
+          : null,
+      graded_count: counts.graded,
+      pending_count: counts.pending,
+      submitted_count: counts.submitted,
+      completion_status: null,
     }]
   })
 
@@ -116,15 +173,24 @@ export async function loadAdminCalendar(): Promise<AdminCalendarItem[]> {
   )
 }
 
-export async function loadAdminCalendarCourses(): Promise<Array<{ id: string; title: string }>> {
+export async function loadAdminCalendarCourses(): Promise<CalendarCourseTimeline[]> {
   const result = await requireClient()
     .from('courses')
-    .select('id,title')
+    .select('id,title,start_date,end_date,duration_months')
     .order('title')
   if (result.error) throw result.error
   return rowsFrom(result.data).flatMap((row) =>
     typeof row.id === 'string' && typeof row.title === 'string'
-      ? [{ id: row.id, title: row.title }]
+      ? [{
+          id: row.id,
+          title: row.title,
+          startDate:
+            typeof row.start_date === 'string' ? row.start_date : null,
+          endDate:
+            typeof row.end_date === 'string' ? row.end_date : null,
+          durationMonths:
+            typeof row.duration_months === 'number' ? row.duration_months : null,
+        }]
       : [],
   )
 }

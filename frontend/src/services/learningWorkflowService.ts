@@ -9,6 +9,20 @@ export interface LearningCalendarItem {
   course_title: string | null
   starts_at: string
   ends_at: string | null
+  status: string | null
+  assessment_type: 'assignment' | 'project' | 'quiz' | 'test' | null
+  completion_status: 'submitted' | 'graded' | 'pending' | 'overdue' | null
+  graded_count: number
+  pending_count: number
+  submitted_count: number
+}
+
+export interface CalendarCourseTimeline {
+  id: string
+  title: string
+  startDate: string | null
+  endDate: string | null
+  durationMonths: number | null
 }
 
 export interface LearningNotification {
@@ -72,27 +86,105 @@ function relation(value: unknown): Row | null {
   return null
 }
 
+function isAssessmentType(
+  value: unknown,
+): value is 'assignment' | 'project' | 'quiz' | 'test' {
+  return value === 'assignment'
+    || value === 'project'
+    || value === 'quiz'
+    || value === 'test'
+}
+
 function requireClient() {
   if (!supabase) throw new Error('Supabase is not configured.')
   return supabase
 }
 
-export async function loadLearningCalendar(): Promise<LearningCalendarItem[]> {
+export async function loadLearningCalendar(
+  role: 'teacher' | 'student',
+  userId: string,
+): Promise<{ items: LearningCalendarItem[]; courses: CalendarCourseTimeline[] }> {
   const client = requireClient()
-  const [events, deadlines] = await Promise.all([
+  const [events, deadlines, submissions, courseResult] = await Promise.all([
     client
       .from('calendar_events')
       .select('id,title,description,course_id,starts_at,ends_at,course:courses(title)')
       .order('starts_at'),
     client
       .from('assessments')
-      .select('id,title,description,batch_id,due_at,course:courses!assessments_batch_id_fkey(title)')
+      .select('id,title,description,batch_id,due_at,status,type,course:courses!assessments_batch_id_fkey(title)')
       .not('due_at', 'is', null)
       .eq('status', 'published')
       .order('due_at'),
+    (() => {
+      let query = client
+        .from('assessment_submissions')
+        .select('assessment_id,status,attempt_number')
+      if (role === 'student') query = query.eq('student_id', userId)
+      return query
+    })(),
+    (async () => {
+      if (role === 'teacher') {
+        return client
+          .from('courses')
+          .select('id,title,start_date,end_date,duration_months')
+          .eq('teacher_id', userId)
+          .order('title')
+      }
+      const enrollmentResult = await client
+        .from('enrollments')
+        .select('course_id')
+        .eq('student_id', userId)
+        .eq('status', 'approved')
+      if (enrollmentResult.error) throw enrollmentResult.error
+      const courseIds = rowsFrom(enrollmentResult.data).flatMap((row) =>
+        typeof row.course_id === 'string' ? [row.course_id] : [],
+      )
+      if (!courseIds.length) return { data: [], error: null }
+      return client
+        .from('courses')
+        .select('id,title,start_date,end_date,duration_months')
+        .in('id', courseIds)
+        .order('title')
+    })(),
   ])
   if (events.error) throw events.error
   if (deadlines.error) throw deadlines.error
+  if (submissions.error) throw submissions.error
+  if (courseResult.error) throw courseResult.error
+
+  const latestStudentSubmission = new Map<string, {
+    attemptNumber: number
+    status: string
+  }>()
+  const submissionCounts = new Map<string, {
+    graded: number
+    pending: number
+    submitted: number
+  }>()
+  for (const row of rowsFrom(submissions.data)) {
+    if (typeof row.assessment_id !== 'string' || typeof row.status !== 'string') continue
+    const counts = submissionCounts.get(row.assessment_id) ?? {
+      graded: 0,
+      pending: 0,
+      submitted: 0,
+    }
+    if (row.status === 'graded') counts.graded += 1
+    else counts.pending += 1
+    if (row.status === 'submitted') counts.submitted += 1
+    submissionCounts.set(row.assessment_id, counts)
+
+    if (role === 'student') {
+      const attemptNumber = typeof row.attempt_number === 'number' ? row.attempt_number : 0
+      const current = latestStudentSubmission.get(row.assessment_id)
+      if (!current || attemptNumber >= current.attemptNumber) {
+        latestStudentSubmission.set(row.assessment_id, {
+          attemptNumber,
+          status: row.status,
+        })
+      }
+    }
+  }
 
   const eventItems = rowsFrom(events.data).flatMap((row) => {
     if (
@@ -110,6 +202,12 @@ export async function loadLearningCalendar(): Promise<LearningCalendarItem[]> {
       course_title: typeof course?.title === 'string' ? course.title : null,
       starts_at: row.starts_at,
       ends_at: typeof row.ends_at === 'string' ? row.ends_at : null,
+      status: null,
+      assessment_type: null,
+      completion_status: null,
+      graded_count: 0,
+      pending_count: 0,
+      submitted_count: 0,
     }]
   })
 
@@ -121,6 +219,26 @@ export async function loadLearningCalendar(): Promise<LearningCalendarItem[]> {
       || typeof row.due_at !== 'string'
     ) return []
     const course = relation(row.course)
+    const counts = submissionCounts.get(row.id) ?? {
+      graded: 0,
+      pending: 0,
+      submitted: 0,
+    }
+    const latestStatus = latestStudentSubmission.get(row.id)?.status
+    let completionStatus: LearningCalendarItem['completion_status'] = null
+    if (role === 'student') {
+      if (latestStatus === 'graded') completionStatus = 'graded'
+      else if (latestStatus === 'submitted') completionStatus = 'submitted'
+      else if (latestStatus === 'expired') completionStatus = 'overdue'
+      else if (latestStatus === 'draft' || latestStatus === 'returned') {
+        completionStatus = 'pending'
+      } else if (new Date(row.due_at).getTime() < Date.now()) {
+        completionStatus = 'overdue'
+      } else {
+        completionStatus = 'pending'
+      }
+    }
+    const assessmentType = isAssessmentType(row.type) ? row.type : null
     return [{
       id: row.id,
       kind: 'deadline' as const,
@@ -130,12 +248,35 @@ export async function loadLearningCalendar(): Promise<LearningCalendarItem[]> {
       course_title: typeof course?.title === 'string' ? course.title : null,
       starts_at: row.due_at,
       ends_at: null,
+      status: typeof row.status === 'string' ? row.status : null,
+      assessment_type: assessmentType,
+      completion_status: completionStatus,
+      graded_count: counts.graded,
+      pending_count: counts.pending,
+      submitted_count: counts.submitted,
     }]
   })
 
-  return [...eventItems, ...deadlineItems].sort(
-    (left, right) => left.starts_at.localeCompare(right.starts_at),
-  )
+  const courses = rowsFrom(courseResult.data).flatMap((row) => {
+    if (typeof row.id !== 'string' || typeof row.title !== 'string') return []
+    return [{
+      id: row.id,
+      title: row.title,
+      startDate:
+        typeof row.start_date === 'string' ? row.start_date : null,
+      endDate:
+        typeof row.end_date === 'string' ? row.end_date : null,
+      durationMonths:
+        typeof row.duration_months === 'number' ? row.duration_months : null,
+    }]
+  })
+
+  return {
+    items: [...eventItems, ...deadlineItems].sort(
+      (left, right) => left.starts_at.localeCompare(right.starts_at),
+    ),
+    courses,
+  }
 }
 
 export async function loadLearningNotifications(userId: string): Promise<LearningNotification[]> {

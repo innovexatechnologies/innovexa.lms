@@ -1,11 +1,14 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import {
   AlertCircle,
   CalendarDays,
   Check,
   Clock3,
+  Grid3X3,
+  List,
   Pencil,
   Plus,
+  RefreshCw,
   Settings,
   Trash2,
 } from 'lucide-react'
@@ -19,8 +22,14 @@ import {
   saveAdminCalendarEvent,
   saveInstituteSetting,
   type AdminCalendarItem,
+  type CalendarCourseTimeline,
   type InstituteSetting,
 } from '../services/adminOperationsService'
+import {
+  CalendarMonthGrid,
+  CalendarStatusBadges,
+  CourseTimelineCard,
+} from './LearningWorkflowModule'
 
 export type AdminOperationsSection = 'calendar' | 'settings'
 
@@ -53,13 +62,15 @@ function defaultStartTime() {
 
 function AdminCalendar({ profile }: { profile: UserProfile }) {
   const [items, setItems] = useState<AdminCalendarItem[]>([])
-  const [courses, setCourses] = useState<Array<{ id: string; title: string }>>([])
+  const [courses, setCourses] = useState<CalendarCourseTimeline[]>([])
   const [loading, setLoading] = useState(true)
   const [loadedAt, setLoadedAt] = useState(0)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [scope, setScope] = useState<'all' | 'upcoming' | 'past'>('all')
+  const [viewMode, setViewMode] = useState<'list' | 'month'>('list')
+  const [refreshKey, setRefreshKey] = useState(0)
   const [editingId, setEditingId] = useState('')
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
@@ -67,7 +78,7 @@ function AdminCalendar({ profile }: { profile: UserProfile }) {
   const [startsAt, setStartsAt] = useState(defaultStartTime)
   const [endsAt, setEndsAt] = useState('')
 
-  async function refresh() {
+  const refresh = useCallback(async () => {
     setLoading(true)
     setError('')
     try {
@@ -83,16 +94,21 @@ function AdminCalendar({ profile }: { profile: UserProfile }) {
     } finally {
       setLoading(false)
     }
-  }
+  }, [])
+
+  const requestRefresh = useCallback(() => {
+    setRefreshKey((value) => value + 1)
+  }, [])
 
   useEffect(() => {
     void Promise.resolve().then(refresh)
-  }, [])
+  }, [refresh, refreshKey])
 
   const visibleItems = useMemo(() => {
     return items.filter((item) => {
-      if (scope === 'upcoming') return new Date(item.starts_at).getTime() >= loadedAt
-      if (scope === 'past') return new Date(item.starts_at).getTime() < loadedAt
+      const effectiveEnd = item.ends_at ?? item.starts_at
+      if (scope === 'upcoming') return new Date(effectiveEnd).getTime() >= loadedAt
+      if (scope === 'past') return new Date(effectiveEnd).getTime() < loadedAt
       return true
     })
   }, [items, loadedAt, scope])
@@ -176,18 +192,50 @@ function AdminCalendar({ profile }: { profile: UserProfile }) {
           <h2>Institute calendar</h2>
           <p>Manage institute and course events, alongside assessment deadlines.</p>
         </div>
-        <label>
-          Show
-          <select onChange={(event) => setScope(event.target.value as typeof scope)} value={scope}>
-            <option value="all">All dates</option>
-            <option value="upcoming">Upcoming</option>
-            <option value="past">Past</option>
-          </select>
-        </label>
+        <div className="calendar-heading-actions">
+          <label>
+            Show
+            <select onChange={(event) => setScope(event.target.value as typeof scope)} value={scope}>
+              <option value="all">All dates</option>
+              <option value="upcoming">Upcoming</option>
+              <option value="past">Past</option>
+            </select>
+          </label>
+          <button className="small-action" onClick={requestRefresh} type="button">
+            <RefreshCw size={14} /> Refresh
+          </button>
+        </div>
       </div>
 
       {error && <div className="notice notice-error" role="alert"><AlertCircle size={16} /> {error}</div>}
       {notice && <div className="notice notice-success" role="status"><Check size={16} /> {notice}</div>}
+
+      <div className="calendar-view-toggle" role="group" aria-label="Calendar view">
+        <button
+          aria-pressed={viewMode === 'list'}
+          className={viewMode === 'list' ? 'selected' : ''}
+          onClick={() => setViewMode('list')}
+          type="button"
+        >
+          <List size={14} /> List
+        </button>
+        <button
+          aria-pressed={viewMode === 'month'}
+          className={viewMode === 'month' ? 'selected' : ''}
+          onClick={() => setViewMode('month')}
+          type="button"
+        >
+          <Grid3X3 size={14} /> Monthly grid
+        </button>
+      </div>
+
+      {!loading && courses.length > 0 && (
+        <div className="calendar-course-timeline-grid">
+          {courses.map((course) => (
+            <CourseTimelineCard course={course} key={course.id} />
+          ))}
+        </div>
+      )}
 
       <form className="dashboard-form admin-operation-form" onSubmit={(event) => void saveEvent(event)}>
         <div className="dashboard-form-heading">
@@ -262,6 +310,8 @@ function AdminCalendar({ profile }: { profile: UserProfile }) {
           <strong>No calendar items</strong>
           <span>Institute events and course assessment deadlines will appear here.</span>
         </div>
+      ) : viewMode === 'month' ? (
+        <CalendarMonthGrid items={visibleItems} />
       ) : (
         <div className="admin-operation-card-list">
           {visibleItems.map((item) => (
@@ -277,6 +327,7 @@ function AdminCalendar({ profile }: { profile: UserProfile }) {
                   <time><Clock3 size={14} /> {formatDate(item.starts_at)}</time>
                   {item.status && <span className={`status-pill status-${item.status}`}>{item.status}</span>}
                 </div>
+                <CalendarStatusBadges item={item} />
               </div>
               {item.kind === 'event' && (
                 <div className="admin-operation-actions">

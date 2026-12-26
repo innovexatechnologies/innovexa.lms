@@ -1941,6 +1941,7 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
           {isLearningWorkflowSection(role, section) && (
             <section className="data-panel learning-workflow-panel">
               <LearningWorkflowModule
+                key={section}
                 profile={profile}
                 section={section}
               />
@@ -1949,6 +1950,7 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
           {role === 'admin' && isAdminOperationsSection(section) && (
             <section className="data-panel admin-operations-panel">
               <AdminOperationsModule
+                key={section}
                 profile={profile}
                 section={section}
               />

@@ -4976,6 +4976,272 @@ input:focus-visible {
   text-align: right;
 }
 
+.calendar-heading-actions,
+.calendar-view-toggle,
+.calendar-item-badges,
+.calendar-course-dates,
+.calendar-course-progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.calendar-heading-actions {
+  justify-content: flex-end;
+}
+
+.calendar-view-toggle {
+  width: fit-content;
+  padding: 4px;
+  border: 1px solid #dce5ec;
+  border-radius: 10px;
+  background: #f5f8fa;
+}
+
+.calendar-view-toggle button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 7px;
+  color: #60758a;
+  background: transparent;
+  font-size: 10px;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.calendar-view-toggle button.selected {
+  color: #1769d2;
+  background: #fff;
+  box-shadow: 0 2px 8px rgba(18, 42, 68, 0.08);
+}
+
+.calendar-course-timeline-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+}
+
+.calendar-course-timeline {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid #dce7ed;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.calendar-course-timeline > div:first-child {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.calendar-course-timeline strong {
+  color: #243a4f;
+  font-size: 12px;
+}
+
+.calendar-course-dates {
+  justify-content: space-between;
+  color: #66798c;
+  font-size: 9px;
+}
+
+.calendar-course-progress {
+  display: grid;
+  gap: 5px;
+  color: #60758a;
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.calendar-course-progress > div {
+  height: 5px;
+  overflow: hidden;
+  border-radius: 99px;
+  background: #e8eef2;
+}
+
+.calendar-course-progress i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #13b8a6;
+}
+
+.calendar-item-badges {
+  margin-top: 2px;
+}
+
+.calendar-assessment-type,
+.calendar-readiness {
+  padding: 4px 8px;
+  border-radius: 999px;
+  color: #536a7e;
+  background: #edf3f6;
+  font-size: 9px;
+  font-weight: 750;
+}
+
+.calendar-readiness {
+  color: #7d5a10;
+  background: #fff3cf;
+}
+
+.status-submitted {
+  color: #1769d2;
+  background: #e8f1ff;
+}
+
+.status-graded {
+  color: #087663;
+  background: #e7f7f2;
+}
+
+.status-overdue {
+  color: #a34038;
+  background: #fff0ee;
+}
+
+.calendar-month-view {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid #dce7ed;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.calendar-month-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.calendar-month-heading button {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border: 1px solid #dce5ec;
+  border-radius: 8px;
+  color: #4b6479;
+  background: #f8fafb;
+  cursor: pointer;
+}
+
+.calendar-month-heading strong {
+  color: #243a4f;
+  font-size: 13px;
+}
+
+.calendar-month-weekdays,
+.calendar-month-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+
+.calendar-month-weekdays span {
+  padding: 7px 4px;
+  color: #74869a;
+  font-size: 9px;
+  font-weight: 750;
+  text-align: center;
+}
+
+.calendar-month-grid {
+  overflow: hidden;
+  border-top: 1px solid #e2e9ef;
+  border-left: 1px solid #e2e9ef;
+}
+
+.calendar-month-grid button {
+  display: grid;
+  min-height: 94px;
+  align-content: start;
+  gap: 4px;
+  padding: 7px;
+  border: 0;
+  border-right: 1px solid #e2e9ef;
+  border-bottom: 1px solid #e2e9ef;
+  color: #30485d;
+  background: #fff;
+  text-align: left;
+  cursor: pointer;
+}
+
+.calendar-month-grid button.is-outside {
+  color: #9aa8b5;
+  background: #f8fafb;
+}
+
+.calendar-month-grid button.is-selected {
+  background: #edf8f7;
+  box-shadow: inset 0 0 0 2px #13b8a6;
+}
+
+.calendar-month-grid button > span {
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.calendar-month-grid button i {
+  display: block;
+  overflow: hidden;
+  padding: 3px 5px;
+  border-radius: 5px;
+  color: #2f566c;
+  background: #e9f7f4;
+  font-size: 8px;
+  font-style: normal;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.calendar-month-grid button i.deadline {
+  color: #7d5a10;
+  background: #fff3cf;
+}
+
+.calendar-month-grid button small {
+  color: #74869a;
+  font-size: 8px;
+}
+
+.calendar-day-inspector {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 10px;
+  background: #f7fafb;
+}
+
+.calendar-day-inspector > strong {
+  color: #243a4f;
+  font-size: 11px;
+}
+
+.calendar-day-inspector > div {
+  display: grid;
+  gap: 4px;
+  padding: 9px;
+  border: 1px solid #e2e9ef;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.calendar-day-inspector > div > span,
+.calendar-day-inspector > div > small {
+  color: #74869a;
+  font-size: 9px;
+}
+
 .learning-course-selector,
 .learning-progress-grid {
   display: grid;

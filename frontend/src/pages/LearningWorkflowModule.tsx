@@ -5,8 +5,13 @@ import {
   Bell,
   CalendarDays,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Clock3,
   GraduationCap,
+  Grid3X3,
+  List,
+  RefreshCw,
 } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import type { UserProfile } from '../lib/supabase'
@@ -16,6 +21,7 @@ import {
   loadStudentCourseProgress,
   loadTeacherStudentProgress,
   markLearningNotificationRead,
+  type CalendarCourseTimeline,
   type LearningCalendarItem,
   type LearningCourseProgress,
   type LearningNotification,
@@ -38,7 +44,14 @@ export function LearningWorkflowModule({
   section: LearningWorkflowSection
   onNotificationsChanged?: () => void
 }) {
-  if (section === 'calendar') return <LearningCalendar />
+  if (section === 'calendar') {
+    return (
+      <LearningCalendar
+        role={profile.role === 'teacher' ? 'teacher' : 'student'}
+        userId={profile.id}
+      />
+    )
+  }
   if (section === 'notifications') {
     return (
       <LearningNotifications
@@ -61,6 +74,195 @@ function formatDate(value: string | null) {
     dateStyle: 'medium',
     timeStyle: 'short',
   }).format(date)
+}
+
+export interface CalendarGridItem {
+  id: string
+  kind: 'event' | 'deadline'
+  title: string
+  description: string
+  course_id: string | null
+  course_title: string | null
+  starts_at: string
+  ends_at: string | null
+  status: string | null
+  assessment_type: 'assignment' | 'project' | 'quiz' | 'test' | null
+  completion_status: 'submitted' | 'graded' | 'pending' | 'overdue' | null
+  graded_count: number
+  pending_count: number
+  submitted_count: number
+}
+
+function dateOnly(value: string): Date {
+  return new Date(`${value.slice(0, 10)}T00:00:00`)
+}
+
+function dayKey(date: Date): string {
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+
+function overlapsDay(item: CalendarGridItem, day: Date): boolean {
+  const start = dateOnly(item.starts_at)
+  const end = dateOnly(item.ends_at ?? item.starts_at)
+  const dayStart = new Date(day.getFullYear(), day.getMonth(), day.getDate())
+  const dayEnd = new Date(day.getFullYear(), day.getMonth(), day.getDate(), 23, 59, 59)
+  return start <= dayEnd && end >= dayStart
+}
+
+export function CourseTimelineCard({ course }: { course: CalendarCourseTimeline }) {
+  if (!course.startDate || !course.endDate) return null
+  const start = dateOnly(course.startDate)
+  const end = dateOnly(course.endDate)
+  const now = new Date()
+  const totalDays = Math.max(1, Math.round((end.getTime() - start.getTime()) / 86400000) + 1)
+  const elapsedDays = Math.max(
+    0,
+    Math.min(totalDays, Math.round((now.getTime() - start.getTime()) / 86400000) + 1),
+  )
+  const status = now < start
+    ? 'Upcoming'
+    : now > end
+      ? 'Completed'
+      : 'In Progress'
+  const progress = status === 'Upcoming'
+    ? 0
+    : status === 'Completed'
+      ? 100
+      : Math.round((elapsedDays / totalDays) * 100)
+
+  return (
+    <article className="calendar-course-timeline">
+      <div>
+        <span className={`status-pill status-${status === 'In Progress' ? 'published' : status === 'Completed' ? 'approved' : 'draft'}`}>
+          {status}
+        </span>
+        <strong>{course.title}</strong>
+      </div>
+      <div className="calendar-course-dates">
+        <span>Start {formatDate(course.startDate)}</span>
+        <span>End {formatDate(course.endDate)}</span>
+      </div>
+      <div className="calendar-course-progress">
+        <span>{status === 'In Progress' ? `Day ${elapsedDays} of ${totalDays}` : `${progress}% elapsed`}</span>
+        <div aria-label={`${progress}% course timeline elapsed`}>
+          <i style={{ width: `${progress}%` }} />
+        </div>
+      </div>
+    </article>
+  )
+}
+
+export function CalendarStatusBadges({ item }: { item: CalendarGridItem }) {
+  if (item.kind !== 'deadline') return null
+  const assessmentLabel = item.assessment_type
+    ? item.assessment_type[0].toUpperCase() + item.assessment_type.slice(1)
+    : 'Assessment'
+  return (
+    <div className="calendar-item-badges">
+      <span className="calendar-assessment-type">{assessmentLabel}</span>
+      {item.status && (
+        <span className={`status-pill status-${item.status}`}>{item.status}</span>
+      )}
+      {item.completion_status && (
+        <span className={`status-pill status-${item.completion_status}`}>
+          {item.completion_status[0].toUpperCase() + item.completion_status.slice(1)}
+        </span>
+      )}
+      {(item.graded_count > 0 || item.pending_count > 0) && (
+        <span className="calendar-readiness">
+          {item.graded_count} graded · {item.pending_count} pending
+        </span>
+      )}
+    </div>
+  )
+}
+
+export function CalendarMonthGrid({ items }: { items: CalendarGridItem[] }) {
+  const [month, setMonth] = useState(() => {
+    const today = new Date()
+    return new Date(today.getFullYear(), today.getMonth(), 1)
+  })
+  const [selectedDay, setSelectedDay] = useState<string | null>(null)
+  const monthStart = new Date(month.getFullYear(), month.getMonth(), 1)
+  const gridStart = new Date(
+    monthStart.getFullYear(),
+    monthStart.getMonth(),
+    1 - monthStart.getDay(),
+  )
+  const days = Array.from({ length: 42 }, (_, index) => {
+    const day = new Date(gridStart)
+    day.setDate(gridStart.getDate() + index)
+    return day
+  })
+  const selectedItems = selectedDay
+    ? items.filter((item) => overlapsDay(item, dateOnly(selectedDay)))
+    : []
+
+  function changeMonth(offset: number) {
+    setMonth((current) => new Date(current.getFullYear(), current.getMonth() + offset, 1))
+    setSelectedDay(null)
+  }
+
+  return (
+    <div className="calendar-month-view">
+      <div className="calendar-month-heading">
+        <button aria-label="Previous month" onClick={() => changeMonth(-1)} type="button">
+          <ChevronLeft size={17} />
+        </button>
+        <strong>
+          {new Intl.DateTimeFormat(undefined, {
+            month: 'long',
+            year: 'numeric',
+          }).format(month)}
+        </strong>
+        <button aria-label="Next month" onClick={() => changeMonth(1)} type="button">
+          <ChevronRight size={17} />
+        </button>
+      </div>
+      <div className="calendar-month-weekdays">
+        {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((day) => (
+          <span key={day}>{day}</span>
+        ))}
+      </div>
+      <div className="calendar-month-grid">
+        {days.map((day) => {
+          const key = dayKey(day)
+          const dayItems = items.filter((item) => overlapsDay(item, day))
+          const isOutside = day.getMonth() !== month.getMonth()
+          return (
+            <button
+              aria-label={`${formatDate(key)}: ${dayItems.length} items`}
+              className={`${isOutside ? 'is-outside' : ''}${selectedDay === key ? ' is-selected' : ''}`}
+              key={key}
+              onClick={() => setSelectedDay(key)}
+              type="button"
+            >
+              <span>{day.getDate()}</span>
+              {dayItems.slice(0, 2).map((item) => (
+                <i className={item.kind} key={item.id}>{item.title}</i>
+              ))}
+              {dayItems.length > 2 && <small>+{dayItems.length - 2} more</small>}
+            </button>
+          )
+        })}
+      </div>
+      <div className="calendar-day-inspector">
+        <strong>{selectedDay ? formatDate(selectedDay) : 'Select a day to inspect its schedule'}</strong>
+        {selectedDay && selectedItems.length === 0 && <span>No items on this date.</span>}
+        {selectedItems.map((item) => (
+          <div key={item.id}>
+            <span>{item.kind === 'deadline' ? 'Deadline' : 'Event'}</span>
+            <strong>{item.title}</strong>
+            <small>{item.course_title ?? 'Institute-wide'}</small>
+            <CalendarStatusBadges item={item} />
+          </div>
+        ))}
+      </div>
+    </div>
+  )
 }
 
 function LearningNotifications({
@@ -194,12 +396,23 @@ function LearningNotifications({
   )
 }
 
-function LearningCalendar() {
+function LearningCalendar({
+  role,
+  userId,
+}: {
+  role: 'teacher' | 'student'
+  userId: string
+}) {
   const [items, setItems] = useState<LearningCalendarItem[]>([])
+  const [courses, setCourses] = useState<CalendarCourseTimeline[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [scope, setScope] = useState<'all' | 'upcoming' | 'past'>('upcoming')
   const [loadedAt, setLoadedAt] = useState(0)
+  const [viewMode, setViewMode] = useState<'list' | 'month'>('list')
+  const [refreshKey, setRefreshKey] = useState(0)
+
+  const refresh = useCallback(() => setRefreshKey((value) => value + 1), [])
 
   useEffect(() => {
     let active = true
@@ -207,9 +420,10 @@ function LearningCalendar() {
       setLoading(true)
       setError('')
       try {
-        const next = await loadLearningCalendar()
+        const next = await loadLearningCalendar(role, userId)
         if (active) {
-          setItems(next)
+          setItems(next.items)
+          setCourses(next.courses)
           setLoadedAt(Date.now())
         }
       } catch (loadError) {
@@ -222,7 +436,7 @@ function LearningCalendar() {
     return () => {
       active = false
     }
-  }, [])
+  }, [refreshKey, role, userId])
 
   const visibleItems = useMemo(() => {
     return items.filter((item) => {
@@ -241,7 +455,12 @@ function LearningCalendar() {
           <h2>Calendar and deadlines</h2>
           <p>Institute events and published course assessment deadlines visible to your account.</p>
         </div>
-        <span className="learning-summary-badge"><CalendarDays size={15} /> {visibleItems.length} items</span>
+        <div className="calendar-heading-actions">
+          <span className="learning-summary-badge"><CalendarDays size={15} /> {visibleItems.length} items</span>
+          <button className="small-action" onClick={refresh} type="button">
+            <RefreshCw size={14} /> Refresh
+          </button>
+        </div>
       </div>
       <div className="learning-filter-row" role="group" aria-label="Filter calendar">
         {(['upcoming', 'past', 'all'] as const).map((value) => (
@@ -256,15 +475,42 @@ function LearningCalendar() {
           </button>
         ))}
       </div>
+      <div className="calendar-view-toggle" role="group" aria-label="Calendar view">
+        <button
+          aria-pressed={viewMode === 'list'}
+          className={viewMode === 'list' ? 'selected' : ''}
+          onClick={() => setViewMode('list')}
+          type="button"
+        >
+          <List size={14} /> List
+        </button>
+        <button
+          aria-pressed={viewMode === 'month'}
+          className={viewMode === 'month' ? 'selected' : ''}
+          onClick={() => setViewMode('month')}
+          type="button"
+        >
+          <Grid3X3 size={14} /> Monthly grid
+        </button>
+      </div>
       {error && <div className="notice notice-error" role="alert"><AlertCircle size={16} /> {error}</div>}
       {loading ? (
         <div className="table-loading" role="status"><span className="loading-spinner" /> Loading calendar…</div>
-      ) : visibleItems.length === 0 ? (
+      ) : courses.length > 0 ? (
+        <div className="calendar-course-timeline-grid">
+          {courses.map((course) => (
+            <CourseTimelineCard course={course} key={course.id} />
+          ))}
+        </div>
+      ) : null}
+      {loading ? null : visibleItems.length === 0 ? (
         <div className="empty-state">
           <CalendarDays size={24} />
           <strong>No calendar items</strong>
           <span>New events and deadlines for your enrolled or assigned courses will appear here.</span>
         </div>
+      ) : viewMode === 'month' ? (
+        <CalendarMonthGrid items={visibleItems} />
       ) : (
         <div className="learning-calendar-list">
           {visibleItems.map((item) => (
@@ -281,6 +527,7 @@ function LearningCalendar() {
                 </div>
                 <span>{item.course_title ?? 'Institute-wide'}</span>
                 {item.description && <p>{item.description}</p>}
+                <CalendarStatusBadges item={item} />
               </div>
               <time>{formatDate(item.starts_at)}</time>
             </article>
