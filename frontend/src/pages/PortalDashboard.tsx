@@ -1946,6 +1946,7 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
           {isAssessmentSection(section) && (
             <section className="data-panel assessment-module-panel">
               <AssessmentModule
+                key={section}
                 profile={profile}
                 role={role}
                 section={section}

@@ -95,7 +95,6 @@ export function AssessmentModule({ role, profile, section }: AssessmentModulePro
         const next = await loadAssessmentBatches(role, profile.id)
         if (!active) return
         setBatches(next)
-        setSelectedBatchId(section !== 'results' && next.length === 1 ? next[0].id : '')
       } catch (loadError) {
         if (active) {
           setError(loadError instanceof Error ? loadError.message : 'Could not load batches.')
@@ -174,7 +173,7 @@ export function AssessmentModule({ role, profile, section }: AssessmentModulePro
             <h2>Choose a batch</h2>
             <p>Select one course/batch to view only its assessments and records.</p>
           </div>
-          <span>{batches.length} batches</span>
+          <span>{batches.length} {batches.length === 1 ? 'batch' : 'batches'}</span>
         </div>
         <div className="assessment-batch-grid">
           {batches.map((batch) => (
