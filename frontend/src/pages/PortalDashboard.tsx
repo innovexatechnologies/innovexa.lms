@@ -61,6 +61,7 @@ import {
 import { AttendanceModule, type AttendanceSection } from './AttendanceModule'
 import { StudentLeaveModule } from './StudentLeaveModule'
 import { AdminLeaveManagementModule, TeacherLeaveModule } from './LeaveManagementModule'
+import { VideoLecturesModule } from './VideoLecturesModule'
 import { CourseCatalogCard } from '../components/CourseCatalogCard'
 import { UserAvatar } from '../components/UserAvatar'
 import {
@@ -105,6 +106,7 @@ const navigation: Record<PortalRole, NavItem[]> = {
     { id: 'teachers', label: 'Teachers', icon: Users },
     { id: 'courses', label: 'Courses', icon: BookOpen },
     { id: 'enrollments', label: 'Course Enrollments', icon: ClipboardCheck },
+    { id: 'video-lectures', label: 'Video Lectures', icon: Video },
     { id: 'lessons-modules', label: 'Lessons & Modules', icon: NotebookTabs },
     { id: 'assignments', label: 'Assignments', icon: ClipboardList },
     { id: 'projects', label: 'Projects', icon: FolderKanban },
@@ -756,6 +758,7 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
     if (role === 'student' && section !== 'dashboard'
         && !navigation.student.some((item) => item.id === section)) return
     if (role === 'admin' && isAdminOperationsSection(section)) return
+    if (section === 'video-lectures') return
     if (
       isLearningWorkflowSection(role, section)
       || isAttendanceSection(section)
@@ -1990,6 +1993,11 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
               />
             </section>
           )}
+          {section === 'video-lectures' && (
+            <section className="data-panel video-lectures-panel">
+              <VideoLecturesModule profile={profile} role={role} />
+            </section>
+          )}
 
           {section !== 'dashboard' &&
             !isAssessmentSection(section) &&
@@ -1999,6 +2007,7 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
             !(role === 'teacher' && section === 'my-leave') &&
             !isLearningWorkflowSection(role, section) &&
             !(role === 'admin' && isAdminOperationsSection(section)) &&
+            !(section === 'video-lectures') &&
             !(section === 'announcements') &&
             !(section === 'certificates') &&
             !((section === 'students' || section === 'teachers') && role === 'admin') &&
