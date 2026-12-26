@@ -90,6 +90,16 @@ export interface BatchResult {
   student: { full_name: string; email: string; unique_code: string | null } | null
 }
 
+export interface CrossCourseGradebookResult {
+  id: string
+  student_id: string
+  final_percentage: number
+  grade: string | null
+  published: boolean
+  course: { title: string; credit_hours: number | null } | null
+  student: { full_name: string; unique_code: string | null } | null
+}
+
 export interface AssessmentAudit {
   id: string
   assessment_id: string | null
@@ -108,6 +118,11 @@ function isRow(value: unknown): value is Row {
 
 function rowsFrom(value: unknown): Row[] {
   return Array.isArray(value) ? value.filter(isRow) : []
+}
+
+function relationRow(value: unknown): Row | null {
+  if (isRow(value)) return value
+  return Array.isArray(value) && isRow(value[0]) ? value[0] : null
 }
 
 function relation(value: unknown): { full_name: string; email: string; unique_code: string | null } | null {
@@ -550,6 +565,53 @@ export async function loadBatchResults(batchId: string): Promise<BatchResult[]> 
       published: row.published === true,
       published_at: typeof row.published_at === 'string' ? row.published_at : null,
       student: relation(row.student),
+    }]
+  })
+}
+
+export async function loadCrossCourseGradebook(): Promise<CrossCourseGradebookResult[]> {
+  const client = requireClient()
+  const result = await client
+    .from('batch_results')
+    .select(`
+      id,student_id,final_percentage,grade,published,
+      course:courses!batch_results_batch_id_fkey(title,credit_hours),
+      student:profiles!batch_results_student_id_fkey(full_name,unique_code)
+    `)
+    .order('student_id')
+    .order('batch_id')
+  if (result.error) throw result.error
+  return rowsFrom(result.data).flatMap((row) => {
+    if (
+      typeof row.id !== 'string'
+      || typeof row.student_id !== 'string'
+      || typeof row.final_percentage !== 'number'
+      || typeof row.published !== 'boolean'
+    ) return []
+    const courseRow = relationRow(row.course)
+    const studentRow = relationRow(row.student)
+    return [{
+      id: row.id,
+      student_id: row.student_id,
+      final_percentage: row.final_percentage,
+      grade: typeof row.grade === 'string' ? row.grade : null,
+      published: row.published,
+      course: courseRow && typeof courseRow.title === 'string'
+        ? {
+            title: courseRow.title,
+            credit_hours: typeof courseRow.credit_hours === 'number'
+              ? courseRow.credit_hours
+              : null,
+          }
+        : null,
+      student: studentRow && typeof studentRow.full_name === 'string'
+        ? {
+            full_name: studentRow.full_name,
+            unique_code: typeof studentRow.unique_code === 'string'
+              ? studentRow.unique_code
+              : null,
+          }
+        : null,
     }]
   })
 }

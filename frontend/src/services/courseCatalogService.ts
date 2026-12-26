@@ -44,6 +44,7 @@ export interface CourseSaveInput {
   description: string
   categoryId: string
   durationHours: number | null
+  creditHours: number
   startDate: string | null
   endDate: string | null
   durationMonths: number | null
@@ -101,6 +102,8 @@ export function parseCourseCatalogItem(value: unknown): CourseCatalogItem | null
       && (typeof value.duration_months !== 'number' || !Number.isInteger(value.duration_months)))
     || (value.duration_hours !== null
       && (typeof value.duration_hours !== 'number' || !Number.isFinite(value.duration_hours)))
+    || (value.credit_hours !== null
+      && (typeof value.credit_hours !== 'number' || !Number.isFinite(value.credit_hours)))
   ) return null
 
   return {
@@ -124,6 +127,7 @@ export function parseCourseCatalogItem(value: unknown): CourseCatalogItem | null
     endDate: typeof value.end_date === 'string' ? value.end_date : null,
     durationMonths: typeof value.duration_months === 'number' ? value.duration_months : null,
     durationHours: typeof value.duration_hours === 'number' ? value.duration_hours : null,
+    creditHours: typeof value.credit_hours === 'number' ? value.credit_hours : null,
   }
 }
 
@@ -198,7 +202,7 @@ export async function loadCourseManagementOptions(
 }
 
 const courseCardColumns = `
-  id,title,slug,short_description,description,thumbnail_path,status,duration_hours,
+  id,title,slug,short_description,description,thumbnail_path,status,duration_hours,credit_hours,
   duration_months,start_date,end_date,category_id,teacher_id,
   category:course_categories(name)
 `
@@ -276,6 +280,12 @@ export function courseErrorMessage(error: unknown): string {
   if (message.includes('courses_date_range_check')) {
     return 'Course end date must be on or after the start date.'
   }
+  if (
+    message.includes('courses_credit_hours_required_for_publish')
+    || message.includes('Set valid credit hours before publishing')
+  ) {
+    return 'Set valid course credit hours before publishing.'
+  }
   return message || 'The course could not be saved.'
 }
 
@@ -307,6 +317,14 @@ export async function saveManagedCourse(input: CourseSaveInput): Promise<CourseS
     && (!Number.isFinite(input.durationHours) || input.durationHours < 0)
   ) {
     throw new Error('Learning hours must be a non-negative number.')
+  }
+  if (
+    !Number.isFinite(input.creditHours)
+    || input.creditHours <= 0
+    || input.creditHours > 999.99
+    || Number(input.creditHours.toFixed(2)) !== input.creditHours
+  ) {
+    throw new Error('Enter course credit hours greater than 0, up to 999.99, with at most 2 decimal places.')
   }
   const durationMonths = calculateCourseDurationMonths(input.startDate, input.endDate)
   if (durationMonths !== input.durationMonths) {
@@ -342,6 +360,7 @@ export async function saveManagedCourse(input: CourseSaveInput): Promise<CourseS
     description: input.description.trim(),
     category_id: input.categoryId,
     duration_hours: input.durationHours,
+    credit_hours: input.creditHours,
     start_date: input.startDate,
     end_date: input.endDate,
     duration_months: durationMonths,

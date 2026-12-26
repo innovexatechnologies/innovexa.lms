@@ -82,6 +82,12 @@ export function CourseCatalogCard({
                 {course.durationHours} learning hours
               </span>
             )}
+            <span className="course-duration-detail">
+              <BookOpen aria-hidden="true" size={14} />
+              {course.creditHours === null
+                ? 'Credit hours not configured'
+                : `${course.creditHours} ${course.creditHours === 1 ? 'credit' : 'credits'}`}
+            </span>
           </div>
         </details>
         {action && (

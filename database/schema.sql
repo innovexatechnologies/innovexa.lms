@@ -281,6 +281,7 @@ create table if not exists public.courses (
   description text not null default '',
   thumbnail_path text,
   duration_hours numeric(7,2) check (duration_hours is null or duration_hours >= 0),
+  credit_hours numeric(5,2) check (credit_hours is null or credit_hours > 0),
   status public.course_status not null default 'draft',
   created_by uuid not null references public.profiles(id) on delete restrict,
   created_at timestamptz not null default now(),

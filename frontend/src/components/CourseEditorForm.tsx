@@ -15,6 +15,7 @@ export interface CourseEditorValues {
   description: string
   categoryId: string
   durationHours: number | null
+  creditHours: number
   startDate: string | null
   endDate: string | null
   durationMonths: number | null
@@ -48,6 +49,11 @@ export function CourseEditorForm({
     course?.durationHours === null || course?.durationHours === undefined
       ? ''
       : String(course.durationHours),
+  )
+  const [creditHours, setCreditHours] = useState(
+    course?.creditHours === null || course?.creditHours === undefined
+      ? ''
+      : String(course.creditHours),
   )
   const [startDate, setStartDate] = useState(course?.startDate ?? '')
   const [endDate, setEndDate] = useState(course?.endDate ?? '')
@@ -106,6 +112,17 @@ export function CourseEditorForm({
       setFormError('Learning hours must be a non-negative number.')
       return
     }
+    const parsedCredits = Number(creditHours)
+    if (
+      !creditHours.trim()
+      || !Number.isFinite(parsedCredits)
+      || parsedCredits <= 0
+      || parsedCredits > 999.99
+      || Number(parsedCredits.toFixed(2)) !== parsedCredits
+    ) {
+      setFormError('Enter course credit hours greater than 0, up to 999.99, with at most 2 decimal places.')
+      return
+    }
     setValidatingImage(true)
     onValidationStateChange(true)
     try {
@@ -124,6 +141,7 @@ export function CourseEditorForm({
       description: description.trim(),
       categoryId,
       durationHours: parsedHours,
+      creditHours: parsedCredits,
       startDate: startDate || null,
       endDate: endDate || null,
       durationMonths,
@@ -282,6 +300,21 @@ export function CourseEditorForm({
           type="number"
           value={durationHours}
         />
+      </label>
+      <label>
+        Course credit hours
+        <input
+          max="999.99"
+          min="0.01"
+          onChange={(event) => setCreditHours(event.target.value)}
+          required
+          step="0.01"
+          type="number"
+          value={creditHours}
+        />
+        <span className="course-form-help">
+          Use the institute-approved credit value. This is separate from learning hours and weights cross-course grades.
+        </span>
       </label>
 
       {course ? (

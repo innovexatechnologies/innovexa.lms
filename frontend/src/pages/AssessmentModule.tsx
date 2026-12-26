@@ -27,6 +27,7 @@ import {
   loadAttempt,
   loadBatchResults,
   loadBatchWeights,
+  loadCrossCourseGradebook,
   loadSubmissions,
   publishBatchResults,
   saveAssessmentAnswer,
@@ -42,6 +43,7 @@ import {
   type AssessmentSubmission,
   type AssessmentType,
   type BatchResult,
+  type CrossCourseGradebookResult,
   type BatchWeights,
 } from '../services/assessmentService'
 
@@ -93,7 +95,7 @@ export function AssessmentModule({ role, profile, section }: AssessmentModulePro
         const next = await loadAssessmentBatches(role, profile.id)
         if (!active) return
         setBatches(next)
-        setSelectedBatchId(next.length === 1 ? next[0].id : '')
+        setSelectedBatchId(section !== 'results' && next.length === 1 ? next[0].id : '')
       } catch (loadError) {
         if (active) {
           setError(loadError instanceof Error ? loadError.message : 'Could not load batches.')
@@ -106,7 +108,7 @@ export function AssessmentModule({ role, profile, section }: AssessmentModulePro
     return () => {
       active = false
     }
-  }, [role, profile.id])
+  }, [role, profile.id, section])
 
   const selectedBatch = batches.find((batch) => batch.id === selectedBatchId)
   if (loading) {
@@ -115,7 +117,7 @@ export function AssessmentModule({ role, profile, section }: AssessmentModulePro
   if (error) {
     return <div className="notice notice-error" role="alert"><AlertCircle size={16} /> {error}</div>
   }
-  if (!batches.length) {
+  if (!batches.length && section !== 'results') {
     return (
       <div className="empty-state">
         <FolderKanban size={25} />
@@ -126,6 +128,41 @@ export function AssessmentModule({ role, profile, section }: AssessmentModulePro
             : 'An administrator must assign a course before assessments can be managed.'}
         </span>
       </div>
+    )
+  }
+
+  if (section === 'results' && !selectedBatch) {
+    return (
+      <section className="assessment-results-overview">
+        <CrossCourseGradebookPanel role={role} />
+        {batches.length > 0 && (
+          <section className="assessment-batch-selector">
+            <div className="assessment-batch-heading">
+              <div>
+                <h2>Per-course results</h2>
+                <p>Select a course to calculate, publish, or review its detailed results.</p>
+              </div>
+              <span>{batches.length} courses</span>
+            </div>
+            <div className="assessment-batch-grid">
+              {batches.map((batch) => (
+                <button
+                  className="assessment-batch-card"
+                  key={batch.id}
+                  onClick={() => setSelectedBatchId(batch.id)}
+                  type="button"
+                >
+                  <span className="assessment-batch-icon"><FolderKanban size={20} /></span>
+                  <span className="assessment-batch-category">{batch.category}</span>
+                  <strong>{batch.title}</strong>
+                  <span>{batch.pendingCount} pending items</span>
+                  <span className="assessment-batch-open">Open course <ArrowRight size={15} /></span>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+      </section>
     )
   }
 
@@ -181,6 +218,190 @@ export function AssessmentModule({ role, profile, section }: AssessmentModulePro
         section={section}
         batchId={selectedBatch.id}
       />
+    </section>
+  )
+}
+
+interface CrossCourseStudentSummary {
+  studentId: string
+  studentName: string
+  uniqueCode: string | null
+  publishedCount: number
+  unpublishedCount: number
+  missingCreditCount: number
+  credits: number
+  weightedPercentage: number
+  results: CrossCourseGradebookResult[]
+}
+
+function summarizeCrossCourseResults(
+  results: CrossCourseGradebookResult[],
+): CrossCourseStudentSummary[] {
+  const summaries = new Map<string, CrossCourseStudentSummary>()
+  for (const result of results) {
+    let summary = summaries.get(result.student_id)
+    if (!summary) {
+      summary = {
+        studentId: result.student_id,
+        studentName: result.student?.full_name ?? 'Student',
+        uniqueCode: result.student?.unique_code ?? null,
+        publishedCount: 0,
+        unpublishedCount: 0,
+        missingCreditCount: 0,
+        credits: 0,
+        weightedPercentage: 0,
+        results: [],
+      }
+      summaries.set(result.student_id, summary)
+    }
+    summary.results.push(result)
+    if (!result.published) {
+      summary.unpublishedCount += 1
+    } else if (!result.course?.credit_hours || result.course.credit_hours <= 0) {
+      summary.publishedCount += 1
+      summary.missingCreditCount += 1
+    } else {
+      summary.publishedCount += 1
+      summary.credits += result.course.credit_hours
+      summary.weightedPercentage += result.final_percentage * result.course.credit_hours
+    }
+  }
+  return [...summaries.values()]
+}
+
+function CrossCourseGradebookPanel({ role }: { role: PortalRole }) {
+  const [results, setResults] = useState<CrossCourseGradebookResult[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let active = true
+    void loadCrossCourseGradebook()
+      .then((nextResults) => {
+        if (active) setResults(nextResults)
+      })
+      .catch((loadError: unknown) => {
+        if (active) {
+          setError(loadError instanceof Error
+            ? loadError.message
+            : 'Could not load the cross-course gradebook.')
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const summaries = summarizeCrossCourseResults(results)
+  const allPublishedHaveCredits = summaries.every((summary) => summary.missingCreditCount === 0)
+
+  return (
+    <section className="assessment-results-panel">
+      <div className="dashboard-form-heading">
+        <strong>Cross-course gradebook</strong>
+        <span>
+          Overall averages use course credit hours and published course results only.
+          Unpublished results are not included.
+        </span>
+      </div>
+      {error ? (
+        <div className="notice notice-error" role="alert">{error}</div>
+      ) : loading ? (
+        <div className="table-loading" role="status">
+          <span className="loading-spinner" /> Loading cross-course results…
+        </div>
+      ) : summaries.length === 0 ? (
+        <div className="empty-state">
+          <ClipboardCheck size={25} />
+          <strong>No course results available</strong>
+          <span>Cross-course results appear after course results are calculated and published.</span>
+        </div>
+      ) : (
+        <>
+          {!allPublishedHaveCredits && (
+            <div className="notice notice-error" role="status">
+              Overall averages are unavailable for students with published results in courses
+              whose credit hours are not configured. An administrator must set the official
+              course credits.
+            </div>
+          )}
+          <div className="responsive-table-wrap">
+            <table className="dashboard-table">
+              <thead>
+                <tr>
+                  <th>Student</th>
+                  <th>Published courses</th>
+                  <th>Credit hours</th>
+                  <th>Credit-weighted average</th>
+                  <th>Unpublished results</th>
+                </tr>
+              </thead>
+              <tbody>
+                {summaries.map((summary) => (
+                  <tr key={summary.studentId}>
+                    <td>
+                      {summary.studentName}
+                      {summary.uniqueCode ? ` · ${summary.uniqueCode}` : ''}
+                    </td>
+                    <td>{summary.publishedCount}</td>
+                    <td>
+                      {summary.missingCreditCount > 0
+                        ? 'Incomplete'
+                        : summary.credits.toFixed(2)}
+                    </td>
+                    <td>
+                      {summary.missingCreditCount > 0
+                        ? 'Unavailable — configure credits'
+                        : summary.publishedCount > 0
+                          ? `${(summary.weightedPercentage / summary.credits).toFixed(2)}%`
+                          : 'No published results'}
+                    </td>
+                    <td>{summary.unpublishedCount}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="responsive-table-wrap">
+            <table className="dashboard-table">
+              <thead>
+                <tr>
+                  {role !== 'student' && <th>Student</th>}
+                  <th>Course</th>
+                  <th>Credit hours</th>
+                  <th>Course result</th>
+                  <th>Grade</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {summaries.flatMap((summary) => summary.results.map((result) => (
+                  <tr key={result.id}>
+                    {role !== 'student' && (
+                      <td>
+                        {summary.studentName}
+                        {summary.uniqueCode ? ` · ${summary.uniqueCode}` : ''}
+                      </td>
+                    )}
+                    <td>{result.course?.title ?? 'Course unavailable'}</td>
+                    <td>{result.course?.credit_hours ?? 'Not configured'}</td>
+                    <td>{result.final_percentage.toFixed(2)}%</td>
+                    <td>{result.grade ?? 'Ungraded'}</td>
+                    <td>
+                      <span className={`status-pill status-${result.published ? 'published' : 'draft'}`}>
+                        {result.published ? 'Published' : 'Unpublished'}
+                      </span>
+                    </td>
+                  </tr>
+                )))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
     </section>
   )
 }

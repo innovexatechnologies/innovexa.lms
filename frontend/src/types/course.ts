@@ -22,4 +22,5 @@ export interface CourseCatalogItem {
   endDate: string | null
   durationMonths: number | null
   durationHours: number | null
+  creditHours: number | null
 }

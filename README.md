@@ -25,19 +25,21 @@ Responsive role-based LMS for App Development training. The active application u
    This adds Student leave requests and review RPC authorization, locks attendance on approved leave, and exposes the shared leave-adjusted attendance summary.
 9. Run [`supabase/migrations/assessments_module.sql`](./supabase/migrations/assessments_module.sql) in the Supabase **SQL Editor**.
    This creates the unified assessments/submissions model, server-side deadline/timer enforcement, private submission Storage policies, grading weights, publishable batch results, and audit logging.
-10. Run [`supabase/migrations/student_teacher_workflows.sql`](./supabase/migrations/student_teacher_workflows.sql) in the Supabase **SQL Editor**.
+10. Run [`database/course_credit_hours_gradebook.sql`](./database/course_credit_hours_gradebook.sql) in the Supabase **SQL Editor**.
+   This adds official course credit hours, requires them before publishing a course, and enables credit-weighted cross-course grade reporting. Existing courses are not assigned assumed credits; edit each course and enter its approved credit value before its results can contribute to an overall grade.
+11. Run [`supabase/migrations/student_teacher_workflows.sql`](./supabase/migrations/student_teacher_workflows.sql) in the Supabase **SQL Editor**.
    This adds course-scoped coding exercises and submissions, server-enforced late rules and grading RPC, and protected notification read-state updates.
-11. Run [`supabase/migrations/coding_runner_limits.sql`](./supabase/migrations/coding_runner_limits.sql) in the Supabase **SQL Editor**.
+12. Run [`supabase/migrations/coding_runner_limits.sql`](./supabase/migrations/coding_runner_limits.sql) in the Supabase **SQL Editor**.
    This adds the private, server-enforced daily code execution counters (50 runs per approved Student and 100 per approved Teacher, in UTC).
-12. Run [`supabase/migrations/announcements_module.sql`](./supabase/migrations/announcements_module.sql) in the Supabase **SQL Editor**.
+13. Run [`supabase/migrations/announcements_module.sql`](./supabase/migrations/announcements_module.sql) in the Supabase **SQL Editor**.
    This creates the unified Admin/Teacher announcement model, batch visibility, read tracking, indexes, updated-at trigger, and RLS policies.
-13. Run [`supabase/migrations/certificates_module.sql`](./supabase/migrations/certificates_module.sql) in the Supabase **SQL Editor**.
+14. Run [`supabase/migrations/certificates_module.sql`](./supabase/migrations/certificates_module.sql) in the Supabase **SQL Editor**.
    This extends the existing certificate register with pending approval, snapshots, unique codes/hash, public verification RPC, private PDF storage, and RLS.
-14. Run [`supabase/migrations/admin_panel_operations.sql`](./supabase/migrations/admin_panel_operations.sql) in the Supabase **SQL Editor**.
+15. Run [`supabase/migrations/admin_panel_operations.sql`](./supabase/migrations/admin_panel_operations.sql) in the Supabase **SQL Editor**.
    This enables the Admin calendar, editable institute settings, and role-targeted notification delivery/read monitoring, including the notification RPC and RLS policies.
-15. In Supabase **Authentication → URL Configuration**, set **Site URL** to your production Vercel origin (for example, `https://your-app.vercel.app`). Add that origin and its `/reset-password` URL to **Redirect URLs**. Keep `http://localhost:5173` and `http://localhost:5173/reset-password` there for local development. `/admin` is an application route and does not need a separate Supabase redirect URL.
-16. Copy `frontend/.env.example` to `frontend/.env.local` and set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. These are public client values. **Never** use a service-role or `sb_secret_` key in a `VITE_*` variable.
-17. In `frontend/`, run `npm install`, then `npm run dev`. Open the Vite URL shown in the terminal.
+16. In Supabase **Authentication → URL Configuration**, set **Site URL** to your production Vercel origin (for example, `https://your-app.vercel.app`). Add that origin and its `/reset-password` URL to **Redirect URLs**. Keep `http://localhost:5173` and `http://localhost:5173/reset-password` there for local development. `/admin` is an application route and does not need a separate Supabase redirect URL.
+17. Copy `frontend/.env.example` to `frontend/.env.local` and set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. These are public client values. **Never** use a service-role or `sb_secret_` key in a `VITE_*` variable.
+18. In `frontend/`, run `npm install`, then `npm run dev`. Open the Vite URL shown in the terminal.
 
 Vite reads `frontend/.env.local` at startup. Restart the dev server after changing it. Do not use VS Code Live Server for this React/Vite application.
 
@@ -111,13 +113,15 @@ Implemented: Supabase Auth signup/login/password recovery/logout, role and appro
 
 The Admin calendar combines managed events with assessment deadlines. Student and Teacher calendars show role-scoped events and published assessment deadlines. Student course completion is calculated from published lessons completed and published assessments submitted; Teacher analytics are restricted to assigned courses and approved enrollees.
 
+The Results page provides a cross-course gradebook using published per-course results weighted by each course's configured credit hours. Overall averages are withheld when any published result lacks configured credits; unpublished results are listed separately and do not affect the average.
+
 If you re-run [`database/schema.sql`](./database/schema.sql) after it has already been installed, re-run the module migrations above afterward in the same order. In particular, `certificates_module.sql` must be run after the base schema because it installs the scoped public verification RPC and certificate workflow policies.
 
 ## Multi-course identities and assignments
 
 Each approved Student or Teacher keeps one Auth account and receives one immutable sequential `unique_code` (`INX-STU-0001` or `INX-TCH-0001`). That ID is assigned when the profile is approved and is shared across all courses. Students enroll in multiple courses through `enrollments`; each student/course pair is unique. A Teacher can teach multiple courses through `courses.teacher_id`, with one assigned teacher per course. No `course_teachers` table is used. The migration carries forward a legacy course assignment only when exactly one instructor was assigned; courses with multiple legacy instructors are left unassigned for an Admin to review. The legacy `course_instructors` table is retained but locked down rather than deleted.
 
-Still required before describing the LMS as complete: gradebook aggregation beyond the current per-course assessment analytics, deployment of the self-hosted runner and its six language runtimes, and live Supabase SQL/RLS/Edge Function validation. The runner integration is implemented but cannot execute until its migration, runner host, and Edge Function secrets are configured.
+Still required before describing the LMS as fully live: deploy the self-hosted runner and its six language runtimes, configure the Supabase Edge Function secrets, and validate SQL/RLS/Edge Functions in the live Supabase project. These are external deployment and verification steps; the runner integration and cross-course gradebook code are implemented.
 
 ## Validation
 
