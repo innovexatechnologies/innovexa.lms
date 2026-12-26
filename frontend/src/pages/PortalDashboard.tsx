@@ -116,7 +116,6 @@ const navigation: Record<PortalRole, NavItem[]> = {
     { id: 'attendance', label: 'Attendance', icon: ClipboardCheck },
     { id: 'leave', label: 'Leave', icon: CalendarDays },
     { id: 'calendar', label: 'Calendar', icon: CalendarDays },
-    { id: 'settings', label: 'Settings', icon: Settings },
   ],
   teacher: [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -203,7 +202,7 @@ function isAdminLeaveSection(role: PortalRole, section: string): boolean {
 }
 
 function isAdminOperationsSection(section: string): section is AdminOperationsSection {
-  return section === 'calendar' || section === 'settings'
+  return section === 'calendar'
 }
 
 function isLearningWorkflowSection(
@@ -378,7 +377,6 @@ function sectionDescription(role: PortalRole, section: string) {
   if (section === 'announcements') return role === 'student'
     ? 'Stay up to date with institute and course announcements.'
     : 'Share important updates with the right learning community.'
-  if (section === 'settings') return 'Manage institute configuration and platform preferences.'
   if (section === 'calendar') return role === 'admin'
     ? 'Manage institute events and review course assessment deadlines.'
     : 'View institute events and deadlines for your courses.'
@@ -477,10 +475,6 @@ function sectionEmptyState(role: PortalRole, section: string, selectedStatus = '
     announcements: {
       title: 'No announcements yet',
       description: 'Published updates for your institute or courses will appear here.',
-    },
-    settings: {
-      title: 'No institute settings configured',
-      description: 'Institute settings will appear here when they are configured.',
     },
     profile: {
       title: 'Profile details unavailable',
@@ -927,11 +921,6 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
       if (result.error) throw result.error
       setRows(isRow(result.data) ? [result.data] : [])
       return
-    } else if (section === 'settings') {
-      result = await supabase
-        .from('institute_settings')
-        .select('key, value, updated_at')
-        .order('key')
     }
 
     if (!result) {
@@ -1248,7 +1237,6 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
       return ['certificate_id', 'student', 'course', 'completion_date', 'status']
     }
     if (section === 'announcements') return ['title', 'course', 'published_at', 'body']
-    if (section === 'settings') return ['key', 'value', 'updated_at']
     if (section === 'profile' || section === 'my-profile') {
       return ['full_name', 'unique_code', 'email', 'role', 'approval_status', 'created_at']
     }

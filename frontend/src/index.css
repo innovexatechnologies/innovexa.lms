@@ -4624,12 +4624,6 @@ input:focus-visible {
   justify-content: flex-start;
 }
 
-.admin-setting-json,
-.admin-setting-card pre {
-  font-family: Consolas, "Courier New", monospace;
-  font-size: 12px;
-}
-
 .admin-operation-list-heading {
   margin-top: 3px;
 }
@@ -4703,20 +4697,6 @@ input:focus-visible {
   flex: 0 0 auto;
   flex-wrap: wrap;
   gap: 7px;
-}
-
-.admin-setting-card pre {
-  max-width: 720px;
-  max-height: 220px;
-  margin: 0;
-  padding: 10px;
-  overflow: auto;
-  border: 1px solid #edf1f4;
-  border-radius: 7px;
-  color: #425a70;
-  background: #f8fafb;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
 }
 
 .admin-notification-recipient strong {

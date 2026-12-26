@@ -9,21 +9,16 @@ import {
   Pencil,
   Plus,
   RefreshCw,
-  Settings,
   Trash2,
 } from 'lucide-react'
 import type { UserProfile } from '../lib/supabase'
 import {
   deleteAdminCalendarEvent,
-  deleteInstituteSetting,
   loadAdminCalendar,
   loadAdminCalendarCourses,
-  loadInstituteSettings,
   saveAdminCalendarEvent,
-  saveInstituteSetting,
   type AdminCalendarItem,
   type CalendarCourseTimeline,
-  type InstituteSetting,
 } from '../services/adminOperationsService'
 import {
   CalendarMonthGrid,
@@ -31,7 +26,7 @@ import {
   CourseTimelineCard,
 } from './LearningWorkflowModule'
 
-export type AdminOperationsSection = 'calendar' | 'settings'
+export type AdminOperationsSection = 'calendar'
 
 export function AdminOperationsModule({
   profile,
@@ -41,7 +36,7 @@ export function AdminOperationsModule({
   section: AdminOperationsSection
 }) {
   if (section === 'calendar') return <AdminCalendar profile={profile} />
-  return <InstituteSettingsPanel profile={profile} />
+  return null
 }
 function formatDate(value: string) {
   const date = new Date(value)
@@ -339,183 +334,6 @@ function AdminCalendar({ profile }: { profile: UserProfile }) {
                   </button>
                 </div>
               )}
-            </article>
-          ))}
-        </div>
-      )}
-    </div>
-  )
-}
-function InstituteSettingsPanel({ profile }: { profile: UserProfile }) {
-  const [settings, setSettings] = useState<InstituteSetting[]>([])
-  const [loading, setLoading] = useState(true)
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
-  const [formOpen, setFormOpen] = useState(false)
-  const [editingKey, setEditingKey] = useState('')
-  const [key, setKey] = useState('')
-  const [jsonValue, setJsonValue] = useState('""')
-
-  async function refresh() {
-    setLoading(true)
-    setError('')
-    try {
-      setSettings(await loadInstituteSettings())
-    } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : 'Could not load institute settings.')
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  useEffect(() => {
-    void Promise.resolve().then(refresh)
-  }, [])
-
-  function beginEdit(setting?: InstituteSetting) {
-    setError('')
-    setNotice('')
-    setFormOpen(true)
-    setEditingKey(setting?.key ?? '')
-    setKey(setting?.key ?? '')
-    setJsonValue(JSON.stringify(setting ? setting.value : '', null, 2))
-  }
-
-  function cancelEdit() {
-    setFormOpen(false)
-    setEditingKey('')
-    setKey('')
-    setJsonValue('""')
-  }
-
-  async function save(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const normalizedKey = key.trim()
-    if (!normalizedKey || normalizedKey.length > 120) {
-      setError('Setting keys must contain between 1 and 120 characters.')
-      return
-    }
-
-    let parsedValue: unknown
-    try {
-      parsedValue = JSON.parse(jsonValue)
-    } catch {
-      setError('Enter a valid JSON value (for example a string, number, object, or array).')
-      return
-    }
-
-    setSaving(true)
-    setError('')
-    setNotice('')
-    try {
-      await saveInstituteSetting(normalizedKey, parsedValue, profile.id)
-      setNotice(editingKey ? 'Institute setting updated.' : 'Institute setting created.')
-      cancelEdit()
-      await refresh()
-    } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : 'Could not save this setting.')
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  async function remove(setting: InstituteSetting) {
-    if (!window.confirm(`Delete setting “${setting.key}”?`)) return
-    setError('')
-    setNotice('')
-    try {
-      await deleteInstituteSetting(setting.key)
-      setNotice('Institute setting deleted.')
-      if (editingKey === setting.key) {
-        cancelEdit()
-      }
-      await refresh()
-    } catch (deleteError) {
-      setError(deleteError instanceof Error ? deleteError.message : 'Could not delete this setting.')
-    }
-  }
-
-  return (
-    <div className="admin-operations">
-      <div className="admin-operations-heading">
-        <div>
-          <h2>Institute settings</h2>
-          <p>Create and maintain institute configuration as JSON values.</p>
-        </div>
-        <button className="dashboard-primary-button" onClick={() => beginEdit()} type="button">
-          <Plus size={15} /> New setting
-        </button>
-      </div>
-      {error && <div className="notice notice-error" role="alert"><AlertCircle size={16} /> {error}</div>}
-      {notice && <div className="notice notice-success" role="status"><Check size={16} /> {notice}</div>}
-
-      {formOpen && (
-        <form className="dashboard-form admin-operation-form" onSubmit={(event) => void save(event)}>
-          <div className="dashboard-form-heading">
-            <strong>{editingKey ? `Edit ${editingKey}` : 'Add institute setting'}</strong>
-            <span>Values are stored as PostgreSQL JSONB and must be valid JSON.</span>
-          </div>
-          <label>
-            Setting key
-            <input
-              disabled={Boolean(editingKey)}
-              maxLength={120}
-              onChange={(event) => setKey(event.target.value)}
-              required
-              value={key}
-            />
-          </label>
-          <label className="dashboard-form-wide">
-            JSON value
-            <textarea
-              className="admin-setting-json"
-              onChange={(event) => setJsonValue(event.target.value)}
-              required
-              rows={5}
-              value={jsonValue}
-            />
-          </label>
-          <div className="dashboard-form-actions">
-            <button className="dashboard-secondary-button" onClick={cancelEdit} type="button">
-              Cancel
-            </button>
-            <button className="dashboard-primary-button" disabled={saving} type="submit">
-              <Check size={15} /> {saving ? 'Saving…' : 'Save setting'}
-            </button>
-          </div>
-        </form>
-      )}
-
-      <div className="admin-operation-list-heading">
-        <h3>Configured values</h3>
-        <span>{settings.length} settings</span>
-      </div>
-      {loading ? (
-        <div className="table-loading" role="status"><span className="loading-spinner" /> Loading settings…</div>
-      ) : settings.length === 0 ? (
-        <div className="empty-state">
-          <Settings size={24} />
-          <strong>No institute settings yet</strong>
-          <span>Add configuration values to manage institute preferences.</span>
-        </div>
-      ) : (
-        <div className="admin-operation-card-list">
-          {settings.map((setting) => (
-            <article className="admin-operation-card admin-setting-card" key={setting.key}>
-              <div className="admin-operation-card-main">
-                <h3>{setting.key}</h3>
-                <pre>{JSON.stringify(setting.value, null, 2)}</pre>
-                <time>Updated {formatDate(setting.updated_at)}</time>
-              </div>
-              <div className="admin-operation-actions">
-                <button className="small-action" onClick={() => beginEdit(setting)} type="button">
-                  <Pencil size={14} /> Edit
-                </button>
-                <button className="small-action small-action-reject" onClick={() => void remove(setting)} type="button">
-                  <Trash2 size={14} /> Delete
-                </button>
-              </div>
             </article>
           ))}
         </div>

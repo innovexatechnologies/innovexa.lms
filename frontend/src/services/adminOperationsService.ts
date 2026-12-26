@@ -25,12 +25,6 @@ export interface CalendarCourseTimeline {
   durationMonths: number | null
 }
 
-export interface InstituteSetting {
-  key: string
-  value: unknown
-  updated_at: string
-}
-
 export interface AdminNotification {
   id: string
   title: string
@@ -229,44 +223,6 @@ export async function deleteAdminCalendarEvent(eventId: string) {
     .maybeSingle()
   if (result.error) throw result.error
   if (!result.data) throw new Error('The calendar event could not be found or deleted.')
-}
-
-export async function loadInstituteSettings(): Promise<InstituteSetting[]> {
-  const result = await requireClient()
-    .from('institute_settings')
-    .select('key,value,updated_at')
-    .order('key')
-  if (result.error) throw result.error
-  return rowsFrom(result.data).flatMap((row) =>
-    typeof row.key === 'string' && typeof row.updated_at === 'string'
-      ? [{ key: row.key, value: row.value, updated_at: row.updated_at }]
-      : [],
-  )
-}
-
-export async function saveInstituteSetting(
-  key: string,
-  value: unknown,
-  updatedBy: string,
-) {
-  const result = await requireClient()
-    .from('institute_settings')
-    .upsert({ key: key.trim(), value, updated_by: updatedBy }, { onConflict: 'key' })
-    .select('key')
-    .maybeSingle()
-  if (result.error) throw result.error
-  if (!result.data) throw new Error('The institute setting was not saved.')
-}
-
-export async function deleteInstituteSetting(key: string) {
-  const result = await requireClient()
-    .from('institute_settings')
-    .delete()
-    .eq('key', key)
-    .select('key')
-    .maybeSingle()
-  if (result.error) throw result.error
-  if (!result.data) throw new Error('The institute setting could not be found or deleted.')
 }
 
 export async function loadAdminNotifications(): Promise<AdminNotification[]> {
