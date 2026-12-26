@@ -90,6 +90,12 @@ export interface BatchResult {
   student: { full_name: string; email: string; unique_code: string | null } | null
 }
 
+export interface BatchPublishSummary {
+  resultCount: number
+  missingCount: number
+  ungradedCount: number
+}
+
 export interface CrossCourseGradebookResult {
   id: string
   student_id: string
@@ -567,6 +573,28 @@ export async function loadBatchResults(batchId: string): Promise<BatchResult[]> 
       student: relation(row.student),
     }]
   })
+}
+
+export async function loadBatchPublishSummary(
+  batchId: string,
+): Promise<BatchPublishSummary> {
+  const client = requireClient()
+  const result = await client
+    .from('batch_results')
+    .select('missing_count,ungraded_count')
+    .eq('batch_id', batchId)
+  if (result.error) throw result.error
+
+  return rowsFrom(result.data).reduce<BatchPublishSummary>(
+    (summary, row) => ({
+      resultCount: summary.resultCount + 1,
+      missingCount: summary.missingCount
+        + (typeof row.missing_count === 'number' ? row.missing_count : 0),
+      ungradedCount: summary.ungradedCount
+        + (typeof row.ungraded_count === 'number' ? row.ungraded_count : 0),
+    }),
+    { resultCount: 0, missingCount: 0, ungradedCount: 0 },
+  )
 }
 
 export async function loadCrossCourseGradebook(): Promise<CrossCourseGradebookResult[]> {

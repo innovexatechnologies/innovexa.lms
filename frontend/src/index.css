@@ -691,6 +691,12 @@ input:focus-visible {
   background: #effaf7;
 }
 
+.notice-warning {
+  border-color: #efda9c;
+  color: #7d5a10;
+  background: #fff8e8;
+}
+
 .auth-switch {
   margin: 21px 0 0;
   color: #748296;
@@ -5739,6 +5745,50 @@ input:focus-visible {
   width: 100%;
   gap: 7px;
   margin: 0;
+}
+
+.assessment-result-statuses {
+  display: flex;
+  width: 100%;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.assessment-result-card .status-pill {
+  display: inline-flex;
+  width: fit-content;
+  align-items: center;
+  padding: 4px 8px;
+  border-radius: 999px;
+  font-size: 9px;
+  font-weight: 750;
+}
+
+.assessment-result-card .status-published {
+  color: #087663;
+  background: #e7f7f2;
+}
+
+.assessment-result-card .status-draft {
+  color: #66758a;
+  background: #eef2f6;
+}
+
+.assessment-result-card .status-warning {
+  color: #8a6112;
+  background: #fff3cf;
+}
+
+.assessment-result-grade {
+  color: #30485d !important;
+  font-size: 10px !important;
+  font-weight: 750;
+}
+
+.assessment-weight-validation {
+  color: #9e352d;
+  font-size: 10px;
+  font-weight: 700;
 }
 
 .assessment-result-card dl div {

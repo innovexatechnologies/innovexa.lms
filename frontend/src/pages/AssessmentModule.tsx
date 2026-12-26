@@ -25,6 +25,7 @@ import {
   loadAssessmentQuestions,
   loadAssessments,
   loadAttempt,
+  loadBatchPublishSummary,
   loadBatchResults,
   loadBatchWeights,
   loadCrossCourseGradebook,
@@ -141,7 +142,7 @@ export function AssessmentModule({ role, profile, section }: AssessmentModulePro
                 <h2>Per-course results</h2>
                 <p>Select a course to calculate, publish, or review its detailed results.</p>
               </div>
-              <span>{batches.length} courses</span>
+              <span>{batches.length} {batches.length === 1 ? 'course' : 'courses'}</span>
             </div>
             <div className="assessment-batch-grid">
               {batches.map((batch) => (
@@ -391,7 +392,7 @@ function CrossCourseGradebookPanel({ role }: { role: PortalRole }) {
                     <td>{result.grade ?? 'Ungraded'}</td>
                     <td>
                       <span className={`status-pill status-${result.published ? 'published' : 'draft'}`}>
-                        {result.published ? 'Published' : 'Unpublished'}
+                        {result.published ? 'Published' : 'Draft / Unpublished'}
                       </span>
                     </td>
                   </tr>
@@ -1283,6 +1284,31 @@ function ResultsPanel({
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const weightKeys = [
+    'assignment_weight',
+    'project_weight',
+    'quiz_weight',
+    'test_weight',
+  ] as const
+  const weightValues = weightKeys.map((key) => weights[key])
+  const weightsAreNumbers = weightValues.every(
+    (value) => Number.isFinite(value) && value >= 0,
+  )
+  const weightTotal = weightValues.reduce((total, value) => total + value, 0)
+  const weightsAreValid = weightsAreNumbers && weightTotal === 100
+  const weightValidationError = !weightsAreNumbers
+    ? 'Weights must be non-negative numbers.'
+    : weightTotal !== 100
+      ? `Weights must sum to 100%. Current total: ${weightTotal}%`
+      : ''
+  const missingCount = results.reduce(
+    (total, result) => total + result.missing_count,
+    0,
+  )
+  const ungradedCount = results.reduce(
+    (total, result) => total + result.ungraded_count,
+    0,
+  )
 
   const refresh = useCallback(async () => {
     setLoading(true)
@@ -1328,6 +1354,10 @@ function ResultsPanel({
   }, [batchId, role])
 
   async function saveWeights() {
+    if (!weightsAreValid) {
+      setError(weightValidationError)
+      return
+    }
     setSaving(true)
     setError('')
     setNotice('')
@@ -1361,6 +1391,18 @@ function ResultsPanel({
     setError('')
     setNotice('')
     try {
+      const summary = await loadBatchPublishSummary(batchId)
+      if (summary.missingCount > 0 || summary.ungradedCount > 0) {
+        const confirmed = window.confirm(
+          `Publish results with ${summary.missingCount} missing item(s) and `
+          + `${summary.ungradedCount} ungraded item(s)? `
+          + 'These results may be incomplete.',
+        )
+        if (!confirmed) {
+          setNotice('Publishing cancelled.')
+          return
+        }
+      }
       const count = await publishBatchResults(batchId)
       setNotice(`${count} result(s) published.`)
       await refresh()
@@ -1389,7 +1431,7 @@ function ResultsPanel({
             <span>Weights must total 100%.</span>
           </div>
           <div className="assessment-weight-grid">
-            {(['assignment_weight', 'project_weight', 'quiz_weight', 'test_weight'] as const).map((key) => (
+            {weightKeys.map((key) => (
               <label key={key}>
                 {key.replace('_weight', '')}
                 <input
@@ -1405,8 +1447,18 @@ function ResultsPanel({
               </label>
             ))}
           </div>
+          {weightValidationError && (
+            <div className="assessment-weight-validation" role="alert">
+              {weightValidationError}
+            </div>
+          )}
           <div className="assessment-result-actions">
-            <button className="dashboard-secondary-button" disabled={saving} onClick={() => void saveWeights()} type="button">
+            <button
+              className="dashboard-secondary-button"
+              disabled={saving || !weightsAreValid}
+              onClick={() => void saveWeights()}
+              type="button"
+            >
               Save weights
             </button>
             <button className="dashboard-primary-button" disabled={saving} onClick={() => void calculate()} type="button">
@@ -1418,11 +1470,23 @@ function ResultsPanel({
           </div>
         </section>
       )}
+      {role !== 'student' && (missingCount > 0 || ungradedCount > 0) && (
+        <div className="notice notice-warning" role="alert">
+          Publishing warning: {missingCount} missing item(s) and {ungradedCount} ungraded item(s)
+          are present across the calculated batch results.
+        </div>
+      )}
       {!visibleResults.length ? (
         <div className="empty-state">
           <ClipboardCheck size={25} />
-          <strong>No published results</strong>
-          <span>Results appear after the batch teacher calculates and publishes them.</span>
+          <strong>
+            {role === 'student' ? 'No published results' : 'No results calculated yet'}
+          </strong>
+          <span>
+            {role === 'student'
+              ? 'Published results will appear here after your teacher or administrator publishes them.'
+              : 'Calculate this batch’s results after assessments have been graded.'}
+          </span>
         </div>
       ) : (
         <div className="assessment-result-grid">
@@ -1432,7 +1496,24 @@ function ResultsPanel({
                 <span>{result.student?.unique_code ?? result.student?.full_name ?? 'Student'}</span>
                 <strong>{result.final_percentage.toFixed(2)}%</strong>
               </div>
-              <span className="status-pill status-published">{result.grade ?? 'Ungraded'}</span>
+              <div className="assessment-result-statuses">
+                <span className={`status-pill status-${result.published ? 'published' : 'draft'}`}>
+                  {result.published ? 'Published' : 'Draft / Unpublished'}
+                </span>
+                {result.missing_count > 0 && (
+                  <span className="status-pill status-warning">
+                    Missing: {result.missing_count}
+                  </span>
+                )}
+                {result.ungraded_count > 0 && (
+                  <span className="status-pill status-warning">
+                    Ungraded: {result.ungraded_count}
+                  </span>
+                )}
+              </div>
+              <span className="assessment-result-grade">
+                Grade: {result.grade ?? 'Ungraded'}
+              </span>
               <dl>
                 <div><dt>Assignments</dt><dd>{result.assignment_score.toFixed(2)}%</dd></div>
                 <div><dt>Projects</dt><dd>{result.project_score.toFixed(2)}%</dd></div>

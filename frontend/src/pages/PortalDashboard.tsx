@@ -170,8 +170,6 @@ const courseScopedSections = new Set([
   'student-submissions',
   'quizzes-exams',
   'quizzes-tests',
-  'results-gradebook',
-  'my-results',
   'certificates',
 ])
 
@@ -350,7 +348,7 @@ function sectionDescription(role: PortalRole, section: string) {
         ? 'Review assessment activity across the institute.'
         : 'Attempt available assessments and review your results.'
   }
-  if (section.includes('results') || section === 'my-results') {
+  if (section.includes('results')) {
     return role === 'student'
       ? 'Review your marks, grades, and instructor feedback by course.'
       : 'Review course results and learner performance records.'
@@ -465,14 +463,6 @@ function sectionEmptyState(role: PortalRole, section: string, selectedStatus = '
     'quizzes-tests': {
       title: 'No quizzes created yet',
       description: 'Create an assessment for an assigned course to begin.',
-    },
-    'results-gradebook': {
-      title: 'No results to review',
-      description: 'Course marks and feedback will appear here as work is evaluated.',
-    },
-    'my-results': {
-      title: 'Your results will appear here',
-      description: 'Marks and instructor feedback are shown after your work is evaluated.',
     },
     'course-progress': {
       title: 'Your course progress will appear here',
@@ -927,18 +917,6 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
         ))
         return
       }
-    } else if (section === 'results-gradebook' || section === 'my-results') {
-      result = await supabase
-        .from('results')
-        .select('id, student_id, course_id, assignment_marks, project_marks, quiz_marks, exam_marks, total_marks, maximum_marks, percentage, grade, feedback, course:courses(title), student:profiles!results_student_id_fkey(full_name,unique_code)')
-        .order('updated_at', { ascending: false })
-      if (role === 'student') {
-        result = await supabase
-          .from('results')
-          .select('id, student_id, course_id, assignment_marks, project_marks, quiz_marks, exam_marks, total_marks, maximum_marks, percentage, grade, feedback, course:courses(title), student:profiles!results_student_id_fkey(full_name,unique_code)')
-          .eq('student_id', profile.id)
-          .order('updated_at', { ascending: false })
-      }
     } else if (section === 'certificates') {
       result = await supabase
         .from('certificates')
@@ -1306,7 +1284,7 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
     }
     if (
       query &&
-      ['enrollments', 'results-gradebook', 'results', 'certificates'].includes(section)
+      ['enrollments', 'results', 'certificates'].includes(section)
     ) {
       return rows.filter((row) => JSON.stringify(row).toLocaleLowerCase().includes(query))
     }
@@ -2022,7 +2000,7 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
                     <h2>{activeItem.label}</h2>
                     <p>{sectionDescription(role, section)}</p>
                   </div>
-                  {['results-gradebook', 'results', 'certificates'].includes(section) && (
+                  {['results', 'certificates'].includes(section) && (
                     <label className="account-search">
                       <Search aria-hidden="true" size={16} />
                       <input
@@ -2067,7 +2045,7 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
                   </div>
                 )}
                 {role === 'admin' &&
-                  ['assignments', 'projects', 'quizzes-exams', 'results-gradebook'].includes(section) && (
+                  ['assignments', 'projects', 'quizzes-exams'].includes(section) && (
                     <div className="audit-note">
                       <ShieldCheck size={16} />
                       Read-only oversight: only assigned teachers can create, edit, or grade course assessments.
