@@ -76,6 +76,8 @@ export function CourseEditorForm({
   )
   const descriptionLength = countCourseCharacters(shortDescription.trim())
   const descriptionIsValid = descriptionLength >= 40 && descriptionLength <= 160
+  const courseDetailsLength = countCourseCharacters(description.trim())
+  const courseDetailsIsValid = courseDetailsLength <= 1000
 
   useEffect(() => {
     return () => {
@@ -97,6 +99,10 @@ export function CourseEditorForm({
       || countCourseCharacters(cleanShortDescription) > 160
     ) {
       setFormError('Short description must be between 40 and 160 characters.')
+      return
+    }
+    if (countCourseCharacters(description.trim()) > 1000) {
+      setFormError('Course details must be 1000 characters or fewer.')
       return
     }
     if (!categoryId) {
@@ -163,7 +169,7 @@ export function CourseEditorForm({
         Course title
         <input
           autoFocus
-          maxLength={120}
+          maxLength={60}
           onChange={(event) => setTitle(event.target.value)}
           required
           value={title}
@@ -174,7 +180,7 @@ export function CourseEditorForm({
       <label className="dashboard-form-wide">
         Short description
         <textarea
-          maxLength={320}
+          maxLength={160}
           onChange={(event) => setShortDescription(event.target.value)}
           required
           rows={3}
@@ -188,11 +194,14 @@ export function CourseEditorForm({
       <label className="dashboard-form-wide">
         Course details (optional)
         <textarea
-          maxLength={10000}
+          maxLength={1000}
           onChange={(event) => setDescription(event.target.value)}
           rows={4}
           value={description}
         />
+        <span className={`course-description-counter ${courseDetailsIsValid ? 'is-valid' : 'is-invalid'}`} aria-live="polite">
+          {courseDetailsLength}/1000 characters · Optional
+        </span>
       </label>
 
       <label className="dashboard-form-wide">

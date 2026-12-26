@@ -233,6 +233,11 @@ begin
       raise exception 'Course title must be between 5 and 60 characters.'
         using errcode = '23514', constraint = 'courses_title_length_check';
     end if;
+    if (tg_op = 'INSERT' or new.description is distinct from old.description)
+      and char_length(coalesce(new.description, '')) > 1000 then
+      raise exception 'Course details must be 1000 characters or fewer.'
+        using errcode = '23514', constraint = 'courses_description_length_check';
+    end if;
     if coalesce(char_length(btrim(new.short_description)), 0) not between 40 and 160 then
       raise exception 'Short description must be between 40 and 160 characters.'
         using errcode = '23514', constraint = 'courses_short_description_length_check';

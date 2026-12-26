@@ -277,6 +277,9 @@ export function courseErrorMessage(error: unknown): string {
   if (message.includes('courses_short_description_length_check')) {
     return 'Short description must be between 40 and 160 characters.'
   }
+  if (message.includes('courses_description_length_check')) {
+    return 'Course details must be 1000 characters or fewer.'
+  }
   if (message.includes('courses_date_range_check')) {
     return 'Course end date must be on or after the start date.'
   }
@@ -301,6 +304,10 @@ export async function saveManagedCourse(input: CourseSaveInput): Promise<CourseS
     || countCourseCharacters(shortDescription) > 160
   ) {
     throw new Error('Short description must be between 40 and 160 characters.')
+  }
+  const description = input.description.trim()
+  if (countCourseCharacters(description) > 1000) {
+    throw new Error('Course details must be 1000 characters or fewer.')
   }
   if (!input.categoryId) throw new Error('Choose a course category.')
   if (input.startDate && input.endDate && input.endDate < input.startDate) {
@@ -357,7 +364,7 @@ export async function saveManagedCourse(input: CourseSaveInput): Promise<CourseS
     title,
     slug,
     short_description: shortDescription,
-    description: input.description.trim(),
+    description,
     category_id: input.categoryId,
     duration_hours: input.durationHours,
     credit_hours: input.creditHours,
