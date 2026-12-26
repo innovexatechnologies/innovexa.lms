@@ -49,7 +49,6 @@ import {
   AdminOperationsModule,
   type AdminOperationsSection,
 } from './AdminOperationsModule'
-import { loadAdminUnreadNotificationCount } from '../services/adminOperationsService'
 import {
   AssessmentModule,
   type AssessmentSection,
@@ -111,14 +110,12 @@ const navigation: Record<PortalRole, NavItem[]> = {
     { id: 'assignments', label: 'Assignments', icon: ClipboardList },
     { id: 'projects', label: 'Projects', icon: FolderKanban },
     { id: 'quizzes', label: 'Quizzes', icon: FileText },
-    { id: 'tests', label: 'Tests', icon: FileText },
     { id: 'results', label: 'Results', icon: Activity },
     { id: 'certificates', label: 'Certificates', icon: Award },
     { id: 'announcements', label: 'Announcements', icon: Bell },
     { id: 'attendance', label: 'Attendance', icon: ClipboardCheck },
     { id: 'leave', label: 'Leave', icon: CalendarDays },
     { id: 'calendar', label: 'Calendar', icon: CalendarDays },
-    { id: 'notifications', label: 'Notifications', icon: Bell },
     { id: 'settings', label: 'Settings', icon: Settings },
   ],
   teacher: [
@@ -206,7 +203,7 @@ function isAdminLeaveSection(role: PortalRole, section: string): boolean {
 }
 
 function isAdminOperationsSection(section: string): section is AdminOperationsSection {
-  return section === 'calendar' || section === 'notifications' || section === 'settings'
+  return section === 'calendar' || section === 'settings'
 }
 
 function isLearningWorkflowSection(
@@ -385,7 +382,6 @@ function sectionDescription(role: PortalRole, section: string) {
   if (section === 'calendar') return role === 'admin'
     ? 'Manage institute events and review course assessment deadlines.'
     : 'View institute events and deadlines for your courses.'
-  if (section === 'notifications') return 'Send account notifications and monitor delivery and read status.'
   if (section === 'profile' || section === 'my-profile') return 'Keep your account details accurate and up to date.'
   if (section === 'course-progress') {
     return 'Track published lessons completed and assessments submitted in each enrolled course.'
@@ -503,7 +499,17 @@ function sectionEmptyState(role: PortalRole, section: string, selectedStatus = '
 
 function PortalDashboard() {
   const { profile } = useAuth()
+  const { pathname } = useLocation()
   if (!profile || !supabase) return <Navigate to="/" replace />
+  const section = pathname
+    .replace(`${roleHome(profile.role)}/`, '')
+    .split('/')[0]
+  if (
+    profile.role === 'admin'
+    && (section === 'notifications' || section === 'tests')
+  ) {
+    return <Navigate to={roleHome(profile.role)} replace />
+  }
   return <DashboardContent profile={profile} />
 }
 
@@ -541,7 +547,6 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
   const [userDeleteError, setUserDeleteError] = useState('')
   const [deletingUser, setDeletingUser] = useState(false)
   const [announcementUnreadCount, setAnnouncementUnreadCount] = useState(0)
-  const [adminNotificationUnreadCount, setAdminNotificationUnreadCount] = useState(0)
 
   const role = profile.role
   const items = navigation[role]
@@ -573,25 +578,6 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
       active = false
     }
   }, [profile.id])
-
-  const refreshAdminNotificationUnreadCount = useCallback(async () => {
-    if (role !== 'admin') return
-    try {
-      setAdminNotificationUnreadCount(await loadAdminUnreadNotificationCount())
-    } catch (countError) {
-      setError(
-        countError instanceof Error
-          ? countError.message
-          : 'Could not load notification read status.',
-      )
-    }
-  }, [role])
-
-  useEffect(() => {
-    if (role === 'admin') {
-      void Promise.resolve().then(refreshAdminNotificationUnreadCount)
-    }
-  }, [refreshAdminNotificationUnreadCount, role])
 
   const filteredCourses = useMemo(
     () =>
@@ -1378,9 +1364,6 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
               {id === 'announcements' && announcementUnreadCount > 0 && (
                 <span className="sidebar-unread-badge">{announcementUnreadCount}</span>
               )}
-              {id === 'notifications' && adminNotificationUnreadCount > 0 && (
-                <span className="sidebar-unread-badge">{adminNotificationUnreadCount}</span>
-              )}
             </NavLink>
           ))}
         </nav>
@@ -1966,7 +1949,6 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
           {role === 'admin' && isAdminOperationsSection(section) && (
             <section className="data-panel admin-operations-panel">
               <AdminOperationsModule
-                onNotificationsChanged={() => void refreshAdminNotificationUnreadCount()}
                 profile={profile}
                 section={section}
               />
