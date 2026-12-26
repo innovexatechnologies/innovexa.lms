@@ -3468,6 +3468,54 @@ input:focus-visible {
     grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   }
 
+  .attendance-section-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 0 0 18px;
+    padding: 5px;
+    border: 1px solid #e4ebef;
+    border-radius: 11px;
+    background: #f6f9fa;
+  }
+
+  .attendance-section-tab {
+    min-height: 38px;
+    padding: 8px 14px;
+    border: 0;
+    border-radius: 8px;
+    color: #526477;
+    background: transparent;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 650;
+    cursor: pointer;
+  }
+
+  .attendance-section-tab.active {
+    color: #087f83;
+    background: #fff;
+    box-shadow: 0 1px 4px rgb(23 40 63 / 10%);
+  }
+
+  .teacher-leave-override-check {
+    display: flex !important;
+    grid-auto-flow: column;
+    align-items: center;
+    justify-content: start;
+    gap: 8px !important;
+    min-height: 36px;
+  }
+
+  .teacher-leave-override-check input {
+    accent-color: #087f83;
+  }
+
+  .student-leave-quota-metrics {
+    align-items: stretch;
+    margin: 4px 0 18px;
+  }
+
   .student-leave-form textarea,
   .student-leave-review-actions textarea {
     width: 100%;

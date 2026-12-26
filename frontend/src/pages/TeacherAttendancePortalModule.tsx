@@ -27,10 +27,9 @@ import {
   loadTeacherAttendanceSummaries,
   loadTeacherAttendanceToday,
   overrideTeacherAttendance,
-  removeTeacherLeave,
-  saveTeacherLeave,
+  removeInstituteHoliday,
+  saveInstituteHoliday,
   saveTeacherSchedule,
-  updateTeacherLeaveStatus,
 } from '../services/teacherAttendanceService'
 import type { AttendanceTeacher } from '../types/attendance'
 import type {
@@ -41,8 +40,6 @@ import type {
   TeacherAttendanceSummary,
   TeacherAttendanceToday,
   TeacherLeave,
-  TeacherLeaveKind,
-  TeacherLeaveStatus,
   TeacherSchedule,
 } from '../types/teacherAttendance'
 
@@ -429,10 +426,7 @@ function AdminTeacherAttendance() {
   const [scheduleDays, setScheduleDays] = useState<number[]>([])
   const [scheduleFrom, setScheduleFrom] = useState(localDateValue())
   const [scheduleTo, setScheduleTo] = useState('')
-  const [leaveTeacherId, setLeaveTeacherId] = useState('')
   const [leaveDate, setLeaveDate] = useState(localDateValue())
-  const [leaveKind, setLeaveKind] = useState<TeacherLeaveKind>('leave')
-  const [leaveStatus, setLeaveStatus] = useState<TeacherLeaveStatus>('approved')
   const [leaveReason, setLeaveReason] = useState('')
   const [savingLeaveId, setSavingLeaveId] = useState('')
   const serverDateInitialized = useRef(false)
@@ -547,15 +541,12 @@ function AdminTeacherAttendance() {
     setSaving(true)
     setNotice(null)
     try {
-      await saveTeacherLeave({
-        teacherId: leaveKind === 'leave' ? leaveTeacherId : null,
+      await saveInstituteHoliday({
         leaveDate,
-        leaveKind,
-        status: leaveStatus,
         reason: leaveReason,
       })
       setLeaveReason('')
-      await refreshAfterChange('Leave or holiday record saved.')
+      await refreshAfterChange('Institute holiday saved.')
     } catch (error) {
       setNotice({ kind: 'error', text: errorText(error) })
     } finally {
@@ -563,27 +554,14 @@ function AdminTeacherAttendance() {
     }
   }
 
-  async function reviewLeave(leave: TeacherLeave, status: TeacherLeaveStatus) {
-    setSavingLeaveId(leave.id)
-    setNotice(null)
-    try {
-      await updateTeacherLeaveStatus(leave.id, status)
-      await refreshAfterChange(`Leave record ${status}.`)
-    } catch (error) {
-      setNotice({ kind: 'error', text: errorText(error) })
-    } finally {
-      setSavingLeaveId('')
-    }
-  }
-
   async function deleteLeave(leave: TeacherLeave) {
-    const label = leave.leaveKind === 'holiday' ? 'this holiday' : 'this leave'
-    if (!window.confirm(`Delete ${label} on ${formatDate(leave.leaveDate)}?`)) return
+    if (leave.leaveKind !== 'holiday') return
+    if (!window.confirm(`Delete this institute holiday on ${formatDate(leave.leaveDate)}?`)) return
     setSavingLeaveId(leave.id)
     setNotice(null)
     try {
-      await removeTeacherLeave(leave.id)
-      await refreshAfterChange('Leave or holiday record deleted.')
+      await removeInstituteHoliday(leave.id)
+      await refreshAfterChange('Institute holiday deleted.')
     } catch (error) {
       setNotice({ kind: 'error', text: errorText(error) })
     } finally {
@@ -735,57 +713,29 @@ function AdminTeacherAttendance() {
 
       <section className="attendance-section">
         <div className="attendance-section-heading">
-          <div><h3>Manage leave and holidays</h3><p>Only approved leave and holidays pause check-in and are excluded from the scheduled-day denominator.</p></div>
+          <div><h3>Institute holidays</h3><p>Approved institute holidays pause Teacher check-in and are excluded from scheduled attendance.</p></div>
         </div>
         <form className="attendance-filters" onSubmit={(event) => void submitLeave(event)}>
-          <label>
-            Record type
-            <select value={leaveKind} onChange={(event) => setLeaveKind(event.target.value as TeacherLeaveKind)}>
-              <option value="leave">Teacher leave</option>
-              <option value="holiday">Institute holiday</option>
-            </select>
-          </label>
-          {leaveKind === 'leave' && (
-            <label>
-              Teacher
-              <select value={leaveTeacherId} required onChange={(event) => setLeaveTeacherId(event.target.value)}>
-                <option value="">Select Teacher</option>
-                {teachers.map((teacher) => <option value={teacher.id} key={teacher.id}>{teacher.fullName} · {teacher.uniqueCode ?? 'No code'}</option>)}
-              </select>
-            </label>
-          )}
           <label>Date<input type="date" value={leaveDate} required onChange={(event) => setLeaveDate(event.target.value)} /></label>
-          <label>
-            Status
-            <select value={leaveStatus} onChange={(event) => setLeaveStatus(event.target.value as TeacherLeaveStatus)}>
-              <option value="approved">Approved</option>
-              <option value="pending">Pending</option>
-              <option value="rejected">Rejected</option>
-            </select>
-          </label>
           <label className="teacher-attendance-reason-field">Reason<input value={leaveReason} minLength={2} maxLength={1000} required onChange={(event) => setLeaveReason(event.target.value)} /></label>
           <div className="attendance-filter-actions">
             <button className="dashboard-primary-button" type="submit" disabled={saving || loading}>
-              <Save size={15} /> Save leave / holiday
+              <Save size={15} /> Save holiday
             </button>
           </div>
         </form>
-        {leaves.length === 0 ? (
-          <div className="attendance-empty">No leave or holiday records are configured.</div>
+        {leaves.filter((leave) => leave.leaveKind === 'holiday').length === 0 ? (
+          <div className="attendance-empty">No institute holidays are configured.</div>
         ) : (
           <div className="attendance-table-wrap">
             <table className="attendance-table">
-              <thead><tr><th>Date</th><th>Type</th><th>Teacher</th><th>Status</th><th>Reason</th><th>Actions</th></tr></thead>
-              <tbody>{leaves.map((leave) => (
+              <thead><tr><th>Date</th><th>Status</th><th>Reason</th><th>Actions</th></tr></thead>
+              <tbody>{leaves.filter((leave) => leave.leaveKind === 'holiday').map((leave) => (
                 <tr key={leave.id}>
                   <td>{formatDate(leave.leaveDate)}</td>
-                  <td>{leave.leaveKind === 'holiday' ? 'Institute holiday' : 'Teacher leave'}</td>
-                  <td>{leave.teacherId ? `${teacherById.get(leave.teacherId)?.fullName ?? 'Teacher'} · ${teacherById.get(leave.teacherId)?.uniqueCode ?? '—'}` : 'All teachers'}</td>
                   <td><StatusBadge status={leave.status} /></td>
                   <td>{leave.reason}</td>
                   <td className="teacher-attendance-row-actions">
-                    {leave.status !== 'approved' && <button className="small-action" type="button" disabled={savingLeaveId === leave.id} onClick={() => void reviewLeave(leave, 'approved')}>Approve</button>}
-                    {leave.status !== 'rejected' && <button className="small-action" type="button" disabled={savingLeaveId === leave.id} onClick={() => void reviewLeave(leave, 'rejected')}>Reject</button>}
                     <button className="small-action" type="button" disabled={savingLeaveId === leave.id} onClick={() => void deleteLeave(leave)}>Delete</button>
                   </td>
                 </tr>

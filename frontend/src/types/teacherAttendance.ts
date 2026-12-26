@@ -77,6 +77,10 @@ export interface TeacherLeave {
   reason: string
   reviewedBy: string | null
   reviewedAt: string | null
+  reviewNote: string | null
+  quotaOverrideBy: string | null
+  quotaOverrideAt: string | null
+  quotaOverrideReason: string | null
   createdAt: string
 }
 

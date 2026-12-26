@@ -574,6 +574,7 @@ function AdminStudentAttendance({ profile }: { profile: UserProfile }) {
   const [summaries, setSummaries] = useState<StudentAttendanceSummary[]>([])
   const [attendanceDate, setAttendanceDate] = useState(utcDateAtOffset())
   const [courseFilter, setCourseFilter] = useState('all')
+  const [statusFilter, setStatusFilter] = useState('')
   const [rosterCourseId, setRosterCourseId] = useState('')
   const [rosterStudents, setRosterStudents] = useState<AttendanceStudent[]>([])
   const [rosterDrafts, setRosterDrafts] = useState<Record<string, AttendanceDraft>>({})
@@ -687,9 +688,10 @@ function AdminStudentAttendance({ profile }: { profile: UserProfile }) {
   const dayRecords = useMemo(() => records.filter((record) =>
     record.attendanceDate === attendanceDate
     && (courseFilter === 'all' || record.courseId === courseFilter)
+    && (!statusFilter || record.status === statusFilter)
     && `${record.studentName} ${record.studentUniqueCode ?? ''} ${record.courseTitle}`
       .toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()),
-  ), [attendanceDate, courseFilter, records, search])
+  ), [attendanceDate, courseFilter, records, search, statusFilter])
 
   const dailyCounts = useMemo(() => {
     const selectedDay = records.filter((record) => record.attendanceDate === attendanceDate)
@@ -930,6 +932,14 @@ function AdminStudentAttendance({ profile }: { profile: UserProfile }) {
               {courses.map((course) => <option key={course.id} value={course.id}>{course.title}</option>)}
             </select>
           </label>
+          <label>
+            Status
+            <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
+              <option value="">All statuses</option>
+              {studentStatuses.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+              <option value="leave">Approved leave</option>
+            </select>
+          </label>
           <label className="attendance-search-label">
             Search student
             <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Name or INX-STU code" />
@@ -1003,6 +1013,39 @@ function TeacherOwnAttendance({ profile }: { profile: UserProfile }) {
   return <TeacherAttendancePortalModule profile={profile} role="teacher" />
 }
 
+function AdminAttendanceSections({ profile }: { profile: UserProfile }) {
+  const [searchParams, setSearchParams] = useSearchParams()
+  const activeTab = searchParams.get('tab') === 'teacher' ? 'teacher' : 'student'
+  return (
+    <div className="attendance-module">
+      <div className="attendance-heading">
+        <div>
+          <span className="attendance-kicker"><ClipboardCheck size={15} /> Admin attendance</span>
+          <h2>Attendance</h2>
+          <p>Review Student records and automated Teacher check-in data.</p>
+        </div>
+      </div>
+      <div className="attendance-section-tabs" role="tablist" aria-label="Attendance sections">
+        {(['student', 'teacher'] as const).map((tab) => (
+          <button
+            key={tab}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === tab}
+            className={activeTab === tab ? 'attendance-section-tab active' : 'attendance-section-tab'}
+            onClick={() => setSearchParams({ tab }, { replace: true })}
+          >
+            {tab === 'student' ? 'Student Attendance' : 'Teacher Attendance'}
+          </button>
+        ))}
+      </div>
+      {activeTab === 'student'
+        ? <AdminStudentAttendance profile={profile} />
+        : <AdminTeacherAttendance profile={profile} />}
+    </div>
+  )
+}
+
 export function AttendanceModule({ profile, role, section }: AttendanceModuleProps) {
   if (role === 'student' && section === 'attendance') {
     return <StudentAttendance profile={profile} />
@@ -1018,6 +1061,9 @@ export function AttendanceModule({ profile, role, section }: AttendanceModulePro
   }
   if (role === 'admin' && section === 'teacher-attendance') {
     return <AdminTeacherAttendance profile={profile} />
+  }
+  if (role === 'admin' && section === 'attendance') {
+    return <AdminAttendanceSections profile={profile} />
   }
   return <div className="attendance-empty">This attendance view is not available for your account.</div>
 }

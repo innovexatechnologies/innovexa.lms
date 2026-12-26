@@ -9,8 +9,6 @@ import type {
   TeacherAttendanceSummary,
   TeacherAttendanceToday,
   TeacherLeave,
-  TeacherLeaveKind,
-  TeacherLeaveStatus,
   TeacherSchedule,
 } from '../types/teacherAttendance'
 
@@ -193,6 +191,10 @@ function parseLeave(row: Row): TeacherLeave {
     reason: requiredString(row, 'reason', 'Teacher leave'),
     reviewedBy: nullableString(row, 'reviewed_by', 'Teacher leave'),
     reviewedAt: nullableString(row, 'reviewed_at', 'Teacher leave'),
+    reviewNote: nullableString(row, 'review_note', 'Teacher leave'),
+    quotaOverrideBy: nullableString(row, 'quota_override_by', 'Teacher leave'),
+    quotaOverrideAt: nullableString(row, 'quota_override_at', 'Teacher leave'),
+    quotaOverrideReason: nullableString(row, 'quota_override_reason', 'Teacher leave'),
     createdAt: requiredString(row, 'created_at', 'Teacher leave'),
   }
 }
@@ -432,25 +434,18 @@ export async function loadAdminTeacherLeaves(): Promise<TeacherLeave[]> {
   const result = await loadAllPages((from, to) =>
     requireClient()
       .from('teacher_leaves')
-      .select('id,teacher_id,leave_date,leave_kind,status,reason,reviewed_by,reviewed_at,created_at')
+      .select('id,teacher_id,leave_date,leave_kind,status,reason,reviewed_by,reviewed_at,review_note,quota_override_by,quota_override_at,quota_override_reason,created_at')
       .order('leave_date', { ascending: false })
       .range(from, to),
   )
   return result.map(parseLeave)
 }
 
-export async function saveTeacherLeave(input: {
-  teacherId: string | null
+export async function saveInstituteHoliday(input: {
   leaveDate: string
-  leaveKind: TeacherLeaveKind
-  status: TeacherLeaveStatus
   reason: string
 }): Promise<void> {
-  if (!isAttendanceDate(input.leaveDate)) throw new Error('Choose a valid leave or holiday date.')
-  if ((input.leaveKind === 'leave' && !input.teacherId)
-      || (input.leaveKind === 'holiday' && input.teacherId)) {
-    throw new Error('Choose a Teacher for leave, or no Teacher for an institute holiday.')
-  }
+  if (!isAttendanceDate(input.leaveDate)) throw new Error('Choose a valid institute holiday date.')
   const reason = input.reason.trim()
   if (reason.length < 2 || reason.length > 1000) {
     throw new Error('Enter a reason of 2 to 1000 characters.')
@@ -460,24 +455,25 @@ export async function saveTeacherLeave(input: {
     .from('teacher_leaves')
     .select('id')
     .eq('leave_date', input.leaveDate)
-    .eq('leave_kind', input.leaveKind)
-  existingQuery = input.teacherId
-    ? existingQuery.eq('teacher_id', input.teacherId)
-    : existingQuery.is('teacher_id', null)
+    .eq('leave_kind', 'holiday')
+    .is('teacher_id', null)
   const existingResult = await existingQuery.maybeSingle()
   if (existingResult.error) throw existingResult.error
   const actorResult = await client.auth.getUser()
   if (actorResult.error) throw actorResult.error
   if (!actorResult.data.user) throw new Error('Sign in again before managing Teacher leave.')
-  const reviewedAt = input.status === 'pending' ? null : new Date().toISOString()
   const values = {
-    teacher_id: input.teacherId,
+    teacher_id: null,
     leave_date: input.leaveDate,
-    leave_kind: input.leaveKind,
-    status: input.status,
+    leave_kind: 'holiday',
+    status: 'approved',
     reason,
-    reviewed_by: input.status === 'pending' ? null : actorResult.data.user.id,
-    reviewed_at: reviewedAt,
+    reviewed_by: actorResult.data.user.id,
+    reviewed_at: new Date().toISOString(),
+    review_note: null,
+    quota_override_by: null,
+    quota_override_at: null,
+    quota_override_reason: null,
   }
   const result = existingResult.data
     ? await client.from('teacher_leaves').update(values).eq('id', existingResult.data.id)
@@ -488,26 +484,12 @@ export async function saveTeacherLeave(input: {
   if (result.error) throw result.error
 }
 
-export async function updateTeacherLeaveStatus(
-  leaveId: string,
-  status: TeacherLeaveStatus,
-): Promise<void> {
-  const client = requireClient()
-  const actorResult = await client.auth.getUser()
-  if (actorResult.error) throw actorResult.error
-  if (!actorResult.data.user) throw new Error('Sign in again before reviewing Teacher leave.')
-  const result = await client
+export async function removeInstituteHoliday(holidayId: string): Promise<void> {
+  const result = await requireClient()
     .from('teacher_leaves')
-    .update({
-      status,
-      reviewed_by: actorResult.data.user.id,
-      reviewed_at: new Date().toISOString(),
-    })
-    .eq('id', leaveId)
-  if (result.error) throw result.error
-}
-
-export async function removeTeacherLeave(leaveId: string): Promise<void> {
-  const result = await requireClient().from('teacher_leaves').delete().eq('id', leaveId)
+    .delete()
+    .eq('id', holidayId)
+    .eq('leave_kind', 'holiday')
+    .is('teacher_id', null)
   if (result.error) throw result.error
 }

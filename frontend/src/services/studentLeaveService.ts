@@ -54,6 +54,7 @@ function isLeaveStatus(value: unknown): value is StudentLeaveStatus {
 function parseLeave(row: Row): StudentLeaveRequest {
   const student = relation(row.student)
   const reviewer = relation(row.reviewer)
+  const quotaOverrideAdmin = relation(row.quota_override_admin)
   if (!isLeaveType(row.leave_type) || !isLeaveStatus(row.status)) {
     throw new Error('A Student leave record has an invalid type or status.')
   }
@@ -71,6 +72,9 @@ function parseLeave(row: Row): StudentLeaveRequest {
     reviewNote: nullableString(row, 'review_note', 'Student leave request'),
     reviewedByName: typeof reviewer?.full_name === 'string' ? reviewer.full_name : null,
     reviewedAt: nullableString(row, 'reviewed_at', 'Student leave request'),
+    quotaOverrideReason: nullableString(row, 'quota_override_reason', 'Student leave request'),
+    quotaOverrideByName: typeof quotaOverrideAdmin?.full_name === 'string' ? quotaOverrideAdmin.full_name : null,
+    quotaOverrideAt: nullableString(row, 'quota_override_at', 'Student leave request'),
     createdAt: requiredString(row, 'created_at', 'Student leave request'),
   }
 }
@@ -170,7 +174,7 @@ export async function loadStudentLeaveHistory(studentId: string): Promise<Studen
   const result = await loadAllPages((from, to) =>
     requireClient()
       .from('student_leaves')
-      .select('id,student_id,start_date,end_date,leave_type,reason,status,review_note,reviewed_at,created_at,reviewer:profiles!student_leaves_reviewed_by_fkey(full_name)')
+      .select('id,student_id,start_date,end_date,leave_type,reason,status,review_note,reviewed_at,created_at,quota_override_reason,quota_override_at,reviewer:profiles!student_leaves_reviewed_by_fkey(full_name),quota_override_admin:profiles!student_leaves_quota_override_by_fkey(full_name)')
       .eq('student_id', studentId)
       .order('created_at', { ascending: false })
       .range(from, to),
@@ -185,7 +189,7 @@ export async function loadReviewableStudentLeaves(
   const result = await loadAllPages((from, to) => {
     let query = client
       .from('student_leaves')
-      .select('id,student_id,start_date,end_date,leave_type,reason,status,review_note,reviewed_at,created_at,student:profiles!student_leaves_student_id_fkey(full_name,email,unique_code),reviewer:profiles!student_leaves_reviewed_by_fkey(full_name)')
+      .select('id,student_id,start_date,end_date,leave_type,reason,status,review_note,reviewed_at,created_at,quota_override_reason,quota_override_at,student:profiles!student_leaves_student_id_fkey(full_name,email,unique_code),reviewer:profiles!student_leaves_reviewed_by_fkey(full_name),quota_override_admin:profiles!student_leaves_quota_override_by_fkey(full_name)')
       .order('created_at', { ascending: false })
       .range(from, to)
     if (status !== 'all') query = query.eq('status', status)
@@ -198,13 +202,19 @@ export async function reviewStudentLeave(input: {
   leaveId: string
   decision: Extract<StudentLeaveStatus, 'approved' | 'rejected'>
   reviewNote: string
+  allowQuotaOverride?: boolean
+  quotaOverrideReason?: string
 }): Promise<void> {
   const reviewNote = input.reviewNote.trim()
+  const quotaOverrideReason = input.quotaOverrideReason?.trim() ?? ''
   if (reviewNote.length > 1000) throw new Error('Review notes must be 1000 characters or fewer.')
+  if (quotaOverrideReason.length > 1000) throw new Error('Quota override reasons must be 1000 characters or fewer.')
   const result = await requireClient().rpc('review_student_leave', {
     p_leave_id: input.leaveId,
     p_decision: input.decision,
     p_review_note: reviewNote || null,
+    p_allow_quota_override: input.allowQuotaOverride ?? false,
+    p_quota_override_reason: quotaOverrideReason || null,
   })
   if (result.error) throw result.error
   parseLeave(parseRpcRow(result.data, 'The reviewed leave request'))

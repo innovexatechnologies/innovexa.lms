@@ -61,6 +61,7 @@ import {
 } from './LearningWorkflowModule'
 import { AttendanceModule, type AttendanceSection } from './AttendanceModule'
 import { StudentLeaveModule } from './StudentLeaveModule'
+import { AdminLeaveManagementModule, TeacherLeaveModule } from './LeaveManagementModule'
 import { CodingExerciseModule } from './CodingExerciseModule'
 import { CourseCatalogCard } from '../components/CourseCatalogCard'
 import {
@@ -113,9 +114,8 @@ const navigation: Record<PortalRole, NavItem[]> = {
     { id: 'results', label: 'Results', icon: Activity },
     { id: 'certificates', label: 'Certificates', icon: Award },
     { id: 'announcements', label: 'Announcements', icon: Bell },
-    { id: 'student-attendance', label: 'Student Attendance', icon: ClipboardCheck },
-    { id: 'student-leaves', label: 'Student Leave Requests', icon: CalendarDays },
-    { id: 'teacher-attendance', label: 'Teacher Attendance', icon: CalendarDays },
+    { id: 'attendance', label: 'Attendance', icon: ClipboardCheck },
+    { id: 'leave', label: 'Leave', icon: CalendarDays },
     { id: 'calendar', label: 'Calendar', icon: CalendarDays },
     { id: 'notifications', label: 'Notifications', icon: Bell },
     { id: 'settings', label: 'Settings', icon: Settings },
@@ -137,6 +137,7 @@ const navigation: Record<PortalRole, NavItem[]> = {
     { id: 'attendance', label: 'Attendance', icon: ClipboardCheck },
     { id: 'student-leaves', label: 'Student Leave Requests', icon: CalendarDays },
     { id: 'my-attendance', label: 'My Attendance', icon: CalendarDays },
+    { id: 'my-leave', label: 'My Leave Requests', icon: CalendarDays },
     { id: 'announcements', label: 'Announcements', icon: Bell },
     { id: 'calendar', label: 'Calendar', icon: CalendarDays },
     { id: 'notifications', label: 'Notifications', icon: Bell },
@@ -210,7 +211,11 @@ function isAttendanceSection(section: string): section is AttendanceSection {
 
 function isStudentLeaveSection(role: PortalRole, section: string): boolean {
   return (role === 'student' && section === 'leave-requests')
-    || ((role === 'admin' || role === 'teacher') && section === 'student-leaves')
+    || (role === 'teacher' && section === 'student-leaves')
+}
+
+function isAdminLeaveSection(role: PortalRole, section: string): boolean {
+  return role === 'admin' && section === 'leave'
 }
 
 function isAdminOperationsSection(section: string): section is AdminOperationsSection {
@@ -392,6 +397,11 @@ function sectionDescription(role: PortalRole, section: string) {
     return role === 'student'
       ? 'Submit a leave request and track its approval status.'
       : 'Review Student leave requests with attendance-safe approval decisions.'
+  }
+  if (section === 'leave' || section === 'my-leave') {
+    return role === 'teacher'
+      ? 'Submit Teacher leave requests and track your monthly allowance and review status.'
+      : 'Review Student and Teacher leave requests, quotas, and audited exceptions.'
   }
   if (section === 'announcements') return role === 'student'
     ? 'Stay up to date with institute and course announcements.'
@@ -1405,6 +1415,15 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
     </button>
   )
 
+  if (role === 'admin' && section === 'student-attendance') {
+    return <Navigate to={`${dashboardBase}/attendance?tab=student`} replace />
+  }
+  if (role === 'admin' && section === 'teacher-attendance') {
+    return <Navigate to={`${dashboardBase}/attendance?tab=teacher`} replace />
+  }
+  if (role === 'admin' && section === 'student-leaves') {
+    return <Navigate to={`${dashboardBase}/leave?tab=student`} replace />
+  }
   if (section !== 'dashboard' && !items.some((item) => item.id === section)) {
     return <Navigate to={dashboardBase} replace />
   }
@@ -1455,7 +1474,9 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
               end={id === 'dashboard'}
               key={id}
               onClick={() => setMobileOpen(false)}
-              to={`${dashboardBase}${id === 'dashboard' ? '' : `/${id}`}`}
+              to={id === 'dashboard'
+                ? dashboardBase
+                : `${dashboardBase}/${id}${id === 'attendance' || id === 'leave' ? '?tab=student' : ''}`}
             >
               <Icon size={17} />
               <span>{label}</span>
@@ -2072,6 +2093,16 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
               <StudentLeaveModule profile={profile} role={role} />
             </section>
           )}
+          {isAdminLeaveSection(role, section) && (
+            <section className="data-panel student-leave-module-panel">
+              <AdminLeaveManagementModule profile={profile} />
+            </section>
+          )}
+          {role === 'teacher' && section === 'my-leave' && (
+            <section className="data-panel student-leave-module-panel">
+              <TeacherLeaveModule profile={profile} />
+            </section>
+          )}
           {isLearningWorkflowSection(role, section) && (
             <section className="data-panel learning-workflow-panel">
               <LearningWorkflowModule
@@ -2100,6 +2131,8 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
             !isAssessmentSection(section) &&
             !isAttendanceSection(section) &&
             !isStudentLeaveSection(role, section) &&
+            !isAdminLeaveSection(role, section) &&
+            !(role === 'teacher' && section === 'my-leave') &&
             !isLearningWorkflowSection(role, section) &&
             !(section === 'coding-exercises' && (role === 'student' || role === 'teacher')) &&
             !(role === 'admin' && isAdminOperationsSection(section)) &&

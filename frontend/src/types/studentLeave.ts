@@ -15,6 +15,9 @@ export interface StudentLeaveRequest {
   reviewNote: string | null
   reviewedByName: string | null
   reviewedAt: string | null
+  quotaOverrideReason: string | null
+  quotaOverrideByName: string | null
+  quotaOverrideAt: string | null
   createdAt: string
 }
 
