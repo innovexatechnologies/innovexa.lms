@@ -1106,6 +1106,22 @@ input:focus-visible {
   font-weight: 750;
 }
 
+.user-avatar {
+  overflow: hidden;
+  text-align: center;
+}
+
+.user-avatar-circle {
+  border-radius: 50%;
+}
+
+.user-avatar-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
 .sidebar-user-copy {
   flex: 1;
 }
@@ -1285,6 +1301,18 @@ input:focus-visible {
   color: #0b6e68;
   background: #d8f3ef;
   cursor: pointer;
+  font-size: 14px;
+}
+
+.topbar-avatar-profile {
+  overflow: hidden;
+  padding: 0;
+  border-radius: 50%;
+}
+
+.topbar-avatar-image {
+  width: 100%;
+  height: 100%;
   font-size: 14px;
 }
 
@@ -2575,6 +2603,61 @@ input:focus-visible {
   display: grid;
   max-width: 560px;
   gap: 14px;
+}
+
+.profile-avatar-settings {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 18px;
+  padding: 18px;
+  border: 1px solid #e5ebf1;
+  border-radius: 12px;
+  background: #fbfcfd;
+}
+
+.profile-avatar {
+  width: 104px;
+  height: 104px;
+  flex: 0 0 104px;
+  border: 1px solid #b7e8e1;
+  border-radius: 50%;
+  color: #075d58;
+  background: #d8f3ef;
+  font-size: 38px;
+  font-weight: 750;
+}
+
+.profile-avatar-controls {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+}
+
+.profile-avatar-controls > strong {
+  color: #24384d;
+  font-size: 14px;
+}
+
+.profile-avatar-controls > span {
+  color: #738195;
+  font-size: 11px;
+}
+
+.profile-editor .profile-avatar-file-input {
+  display: none;
+}
+
+.profile-avatar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 3px;
+}
+
+.profile-avatar-actions .small-action {
+  min-height: 38px;
+  padding: 8px 12px;
 }
 
 .profile-editor input {

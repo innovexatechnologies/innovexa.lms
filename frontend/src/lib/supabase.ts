@@ -30,6 +30,7 @@ export interface UserProfile {
   approval_status: ApprovalStatus
   unique_code: string | null
   rejection_reason: string | null
+  avatar_path: string | null
 }
 
 export function isPortalRole(value: unknown): value is PortalRole {
@@ -59,7 +60,8 @@ export function parseUserProfile(value: unknown): UserProfile {
     !isApprovalStatus(profile.approval_status) ||
     (profile.unique_code !== null && typeof profile.unique_code !== 'string') ||
     (profile.rejection_reason !== null &&
-      typeof profile.rejection_reason !== 'string')
+      typeof profile.rejection_reason !== 'string') ||
+    (profile.avatar_path !== null && typeof profile.avatar_path !== 'string')
   ) {
     throw new Error('Your profile data is incomplete. Please contact the institute.')
   }
@@ -72,5 +74,8 @@ export function parseUserProfile(value: unknown): UserProfile {
     approval_status: profile.approval_status,
     unique_code: profile.unique_code,
     rejection_reason: profile.rejection_reason,
+    avatar_path: typeof profile.avatar_path === 'string' && profile.avatar_path.trim()
+      ? profile.avatar_path.trim()
+      : null,
   }
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import {
   Activity,
   AlertCircle,
@@ -62,6 +62,7 @@ import { AttendanceModule, type AttendanceSection } from './AttendanceModule'
 import { StudentLeaveModule } from './StudentLeaveModule'
 import { AdminLeaveManagementModule, TeacherLeaveModule } from './LeaveManagementModule'
 import { CourseCatalogCard } from '../components/CourseCatalogCard'
+import { UserAvatar } from '../components/UserAvatar'
 import {
   CourseEditorForm,
   type CourseEditorValues,
@@ -86,6 +87,7 @@ import {
   type CourseChoice,
   type CourseTeacherChoice,
 } from '../services/courseCatalogService'
+import { removeAvatar, uploadAvatar, validateAvatarFile } from '../services/avatarService'
 
 interface NavItem {
   id: string
@@ -1362,7 +1364,15 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
           </button>
         </div>
         <div className="sidebar-user">
-          <span className="sidebar-avatar">{profile.full_name.slice(0, 1).toUpperCase()}</span>
+          {role === 'admin' ? (
+            <span className="sidebar-avatar">{profile.full_name.slice(0, 1).toUpperCase()}</span>
+          ) : (
+            <UserAvatar
+              avatarPath={profile.avatar_path}
+              className="sidebar-avatar user-avatar-circle"
+              fullName={profile.full_name}
+            />
+          )}
           <span className="sidebar-user-copy">
             <strong>{profile.full_name}</strong>
             <span>
@@ -1431,12 +1441,20 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
             </Link>
             <button
               aria-label="Sign out"
-              className="topbar-avatar"
+              className={`topbar-avatar${role === 'admin' ? '' : ' topbar-avatar-profile'}`}
               onClick={() => setLogoutConfirmationOpen(true)}
               title="Sign out"
               type="button"
             >
-              {profile.full_name.slice(0, 1).toUpperCase()}
+              {role === 'admin' ? (
+                profile.full_name.slice(0, 1).toUpperCase()
+              ) : (
+                <UserAvatar
+                  avatarPath={profile.avatar_path}
+                  className="topbar-avatar-image user-avatar-circle"
+                  fullName={profile.full_name}
+                />
+              )}
             </button>
           </div>
         </header>
@@ -2191,7 +2209,7 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
                     ))}
                   </div>
                 ) : section === 'profile' || section === 'my-profile' ? (
-                  <ProfileEditor profile={profile} onUpdated={() => void refresh()} />
+                  <ProfileEditor profile={profile} />
                 ) : (
                   renderTable(
                     filteredRows,
@@ -4428,41 +4446,147 @@ function CertificateDownloadButton({
   )
 }
 
-function ProfileEditor({
-  profile,
-  onUpdated,
-}: {
-  profile: UserProfile
-  onUpdated: () => void
-}) {
+function ProfileEditor({ profile }: { profile: UserProfile }) {
+  const { refreshProfile } = useAuth()
+  const avatarInputRef = useRef<HTMLInputElement>(null)
   const [fullName, setFullName] = useState(profile.full_name)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [avatarAction, setAvatarAction] = useState<'upload' | 'remove' | null>(null)
+  const [avatarError, setAvatarError] = useState('')
+  const [avatarNotice, setAvatarNotice] = useState('')
+  const [avatarPreviewUrl, setAvatarPreviewUrl] = useState<string | null>(null)
+  const canManageAvatar = profile.role === 'student' || profile.role === 'teacher'
+
+  useEffect(() => {
+    return () => {
+      if (avatarPreviewUrl) URL.revokeObjectURL(avatarPreviewUrl)
+    }
+  }, [avatarPreviewUrl])
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!supabase) return
+    if (!supabase) {
+      setError('Supabase is not configured.')
+      return
+    }
     setSaving(true)
     setError('')
     setNotice('')
-    const { error: updateError } = await supabase
-      .from('profiles')
-      .update({ full_name: fullName.trim() })
-      .eq('id', profile.id)
-    setSaving(false)
-    if (updateError) {
-      setError(updateError.message)
-      return
+    try {
+      const { error: updateError } = await supabase
+        .from('profiles')
+        .update({ full_name: fullName.trim() })
+        .eq('id', profile.id)
+      if (updateError) throw updateError
+      const updatedProfile = await refreshProfile()
+      setFullName(updatedProfile.full_name)
+      setNotice('Profile updated.')
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : 'Could not update your profile.')
+    } finally {
+      setSaving(false)
     }
-    setNotice('Profile updated.')
-    onUpdated()
+  }
+
+  async function changeAvatar(file: File) {
+    setAvatarAction('upload')
+    setAvatarError('')
+    setAvatarNotice('')
+    try {
+      validateAvatarFile(file)
+      setAvatarPreviewUrl(URL.createObjectURL(file))
+      const result = await uploadAvatar(profile.id, file, profile.avatar_path)
+      await refreshProfile()
+      setAvatarNotice(
+        result.cleanupError
+          ? `Photo updated, but the previous file could not be removed: ${result.cleanupError}`
+          : 'Profile photo updated.',
+      )
+    } catch (uploadError) {
+      setAvatarError(uploadError instanceof Error ? uploadError.message : 'Could not update your profile photo.')
+    } finally {
+      setAvatarPreviewUrl(null)
+      setAvatarAction(null)
+    }
+  }
+
+  async function deleteAvatar() {
+    setAvatarAction('remove')
+    setAvatarError('')
+    setAvatarNotice('')
+    try {
+      const result = await removeAvatar(profile.id, profile.avatar_path)
+      await refreshProfile()
+      setAvatarNotice(
+        result.cleanupError
+          ? `Photo removed, but its storage file could not be deleted: ${result.cleanupError}`
+          : 'Profile photo removed.',
+      )
+    } catch (removeError) {
+      setAvatarError(removeError instanceof Error ? removeError.message : 'Could not remove your profile photo.')
+    } finally {
+      setAvatarAction(null)
+    }
   }
 
   return (
     <form className="profile-editor" onSubmit={save}>
       {error && <div className="notice notice-error" role="alert">{error}</div>}
       {notice && <div className="notice notice-success" role="status">{notice}</div>}
+      {canManageAvatar && (
+        <section aria-label="Profile photo" className="profile-avatar-settings">
+          <UserAvatar
+            avatarPath={profile.avatar_path}
+            className="profile-avatar"
+            fullName={profile.full_name}
+            previewUrl={avatarPreviewUrl}
+          />
+          <div className="profile-avatar-controls">
+            <strong>Profile photo</strong>
+            <span>JPEG, PNG, or WebP · Maximum 2 MB</span>
+            <input
+              accept="image/jpeg,image/png,image/webp"
+              aria-label="Choose a profile photo"
+              className="profile-avatar-file-input"
+              onChange={(event) => {
+                const file = event.currentTarget.files?.[0]
+                event.currentTarget.value = ''
+                if (file) void changeAvatar(file)
+              }}
+              ref={avatarInputRef}
+              type="file"
+            />
+            <div className="profile-avatar-actions">
+              <button
+                className="dashboard-primary-button"
+                disabled={avatarAction !== null || saving}
+                onClick={() => avatarInputRef.current?.click()}
+                type="button"
+              >
+                {avatarAction === 'upload'
+                  ? 'Uploading…'
+                  : profile.avatar_path
+                    ? 'Change Photo'
+                    : 'Add Photo'}
+              </button>
+              {profile.avatar_path && (
+                <button
+                  className="small-action"
+                  disabled={avatarAction !== null || saving}
+                  onClick={() => void deleteAvatar()}
+                  type="button"
+                >
+                  {avatarAction === 'remove' ? 'Removing…' : 'Remove Photo'}
+                </button>
+              )}
+            </div>
+            {avatarError && <div className="notice notice-error" role="alert">{avatarError}</div>}
+            {avatarNotice && <div className="notice notice-success" role="status">{avatarNotice}</div>}
+          </div>
+        </section>
+      )}
       <label>
         Full name
         <input

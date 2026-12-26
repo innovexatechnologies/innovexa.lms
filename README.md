@@ -39,9 +39,11 @@ Responsive role-based LMS for App Development training. The active application u
    This extends the existing certificate register with pending approval, snapshots, unique codes/hash, public verification RPC, private PDF storage, and RLS.
 16. Run [`supabase/migrations/admin_panel_operations.sql`](./supabase/migrations/admin_panel_operations.sql) in the Supabase **SQL Editor**.
    This enables the Admin calendar, editable institute settings, and role-targeted notification delivery/read monitoring, including the notification RPC and RLS policies.
-17. In Supabase **Authentication → URL Configuration**, set **Site URL** to your production Vercel origin (for example, `https://your-app.vercel.app`). Add that origin and its `/reset-password` URL to **Redirect URLs**. Keep `http://localhost:5173` and `http://localhost:5173/reset-password` there for local development. `/admin` is an application route and does not need a separate Supabase redirect URL.
-18. Copy `frontend/.env.example` to `frontend/.env.local` and set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. These are public client values. **Never** use a service-role or `sb_secret_` key in a `VITE_*` variable.
-19. In `frontend/`, run `npm install`, then `npm run dev`. Open the Vite URL shown in the terminal.
+17. Run [`database/profile_avatars.sql`](./database/profile_avatars.sql) in the Supabase **SQL Editor**.
+   This reuses `profiles.avatar_path`, creates the public `avatars` bucket with a 2 MB image limit, and restricts uploads, replacements, and deletions to each authenticated user's own folder.
+18. In Supabase **Authentication → URL Configuration**, set **Site URL** to your production Vercel origin (for example, `https://your-app.vercel.app`). Add that origin and its `/reset-password` URL to **Redirect URLs**. Keep `http://localhost:5173` and `http://localhost:5173/reset-password` there for local development. `/admin` is an application route and does not need a separate Supabase redirect URL.
+19. Copy `frontend/.env.example` to `frontend/.env.local` and set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. These are public client values. **Never** use a service-role or `sb_secret_` key in a `VITE_*` variable.
+20. In `frontend/`, run `npm install`, then `npm run dev`. Open the Vite URL shown in the terminal.
 
 Vite reads `frontend/.env.local` at startup. Restart the dev server after changing it. Do not use VS Code Live Server for this React/Vite application.
 
