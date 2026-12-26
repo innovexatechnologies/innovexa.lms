@@ -177,7 +177,7 @@ export async function loadAnnouncements(input: {
       id,author_id,author_role,scope,batch_id,category,title,body,
       is_pinned,status,expires_at,created_at,updated_at,
       author:profiles!announcements_author_id_fkey(full_name,role),
-      batch:courses(title)
+      batch:courses!announcements_batch_id_fkey(title)
     `)
     .order('is_pinned', { ascending: false })
     .order('created_at', { ascending: false })

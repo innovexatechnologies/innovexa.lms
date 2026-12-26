@@ -402,7 +402,7 @@ function AnnouncementCard({
               <Archive size={14} /> Archive
             </button>
           )}
-          {role === 'teacher' && (
+          {(role === 'admin' || role === 'teacher') && (
             <button className="small-action" onClick={onEdit} type="button">
               <FileText size={14} /> Edit
             </button>
