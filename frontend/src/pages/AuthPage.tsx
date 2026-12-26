@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useCallback, useState, type FormEvent } from 'react'
 import {
   ArrowLeft,
   ArrowRight,
@@ -13,6 +13,8 @@ import {
 } from 'lucide-react'
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useAuth } from '../auth/useAuth'
+import { useAccessRequestStatus } from '../auth/useAccessRequestStatus'
+import { confirmationRedirectUrl } from '../services/accessRequestService'
 import { supabase, type PortalRole } from '../lib/supabase'
 import logoUrl from '../../../assets/logo.jpg'
 
@@ -102,15 +104,31 @@ function AuthPage({ fixedRole }: { fixedRole?: PortalRole } = {}) {
   const [canResendConfirmation, setCanResendConfirmation] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
+  const [requestWaiting, setRequestWaiting] = useState(false)
+  const [requestEmail, setRequestEmail] = useState('')
+  const [requestPassword, setRequestPassword] = useState('')
+
+  const role = isPortalRole(roleParam) ? roleParam : 'student'
+  const handleApproved = useCallback((approvedRole: PortalRole) => {
+    navigate(`/dashboard/${approvedRole}`, { replace: true })
+  }, [navigate])
+  const accessRequest = useAccessRequestStatus({
+    enabled: requestWaiting,
+    email: requestEmail,
+    password: requestPassword,
+    role,
+    session,
+    refreshProfile,
+    onApproved: handleApproved,
+  })
 
   if (!isPortalRole(roleParam) || (isSignup && !roleDetails[roleParam].signUp)) {
     return <Navigate to="/" replace />
   }
 
-  const role = roleParam
   const details = roleDetails[role]
 
-  if (!loading && session && profile) {
+  if (!loading && session && profile && !requestWaiting) {
     if (profile.approval_status !== 'approved') {
       return <Navigate to="/approval" replace />
     }
@@ -147,6 +165,7 @@ function AuthPage({ fixedRole }: { fixedRole?: PortalRole } = {}) {
           email: email.trim(),
           password,
           options: {
+            emailRedirectTo: confirmationRedirectUrl(),
             data: {
               full_name: fullName.trim(),
               requested_role: role,
@@ -155,15 +174,13 @@ function AuthPage({ fixedRole }: { fixedRole?: PortalRole } = {}) {
         })
         if (signupError) throw signupError
 
+        setRequestEmail(email.trim())
+        setRequestPassword(password)
+        setRequestWaiting(true)
         if (data.session) {
           await refreshProfile(data.session)
-          navigate('/approval', { replace: true })
-          return
         }
-
-        setSuccess(
-          `Your account request was created. Confirm the link sent to ${email.trim()}. Then sign in to see the Admin's latest decision. Dashboard access is available only after approval.`,
-        )
+        setSuccess('')
       } else {
         const { data, error: signinError } = await supabase.auth.signInWithPassword({
           email: email.trim(),
@@ -228,6 +245,9 @@ function AuthPage({ fixedRole }: { fixedRole?: PortalRole } = {}) {
       const { error: resendError } = await supabase.auth.resend({
         type: 'signup',
         email: normalizedEmail,
+        options: {
+          emailRedirectTo: confirmationRedirectUrl(),
+        },
       })
       if (resendError) throw resendError
 
@@ -254,6 +274,66 @@ function AuthPage({ fixedRole }: { fixedRole?: PortalRole } = {}) {
     setError('')
     setSuccess('')
     setCanResendConfirmation(false)
+  }
+
+  if (requestWaiting) {
+    const rejected = accessRequest.status === 'rejected'
+    const suspended = accessRequest.status === 'suspended'
+    const approved = accessRequest.status === 'approved'
+    return (
+      <main className="approval-page">
+        <section className="approval-card" aria-live="polite">
+          <span className={`approval-icon ${rejected || suspended ? 'approval-icon-error' : ''}`}>
+            {rejected || suspended ? <ShieldCheck size={27} /> : <KeyRound size={27} />}
+          </span>
+          <span className={`approval-badge ${rejected || suspended ? 'approval-badge-error' : ''}`}>
+            {approved ? 'Approved' : rejected ? 'Request declined' : suspended ? 'Access suspended' : 'Pending approval'}
+          </span>
+          <h1>
+            {approved
+              ? 'Opening your dashboard'
+              : rejected
+                ? 'Your request was not approved'
+                : suspended
+                  ? 'Your access is paused'
+                  : 'Waiting for approval'}
+          </h1>
+          <p className="approval-description">
+            {rejected
+              ? accessRequest.rejectionReason || 'Your access request was declined.'
+              : suspended
+                ? 'Please contact the institute for assistance.'
+                : 'Keep this tab open. Confirm the email link in your inbox; this tab will update automatically and enter your dashboard when approved.'}
+          </p>
+          {accessRequest.error && (
+            <div className="notice notice-error" role="alert">{accessRequest.error}</div>
+          )}
+          <div className="approval-actions">
+            {!rejected && !suspended && (
+              <button
+                className="submit-button"
+                disabled={accessRequest.checking}
+                onClick={() => accessRequest.revalidate()}
+                type="button"
+              >
+                {accessRequest.checking ? 'Checking…' : 'Refresh status'}
+              </button>
+            )}
+            <button
+              className="approval-logout"
+              onClick={() => {
+                setRequestWaiting(false)
+                setRequestPassword('')
+                setRequestEmail('')
+              }}
+              type="button"
+            >
+              Back to request form
+            </button>
+          </div>
+        </section>
+      </main>
+    )
   }
 
   return (

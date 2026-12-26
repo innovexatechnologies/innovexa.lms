@@ -7,6 +7,7 @@ import AuthPage from './pages/AuthPage'
 import PasswordRecoveryPage from './pages/PasswordRecoveryPage'
 import PortalLanding from './pages/PortalLanding'
 import CertificateVerificationPage from './pages/CertificateVerificationPage'
+import EmailConfirmationStatusPage from './pages/EmailConfirmationStatusPage'
 import { supabaseConfigurationError, type PortalRole } from './lib/supabase'
 
 const PortalDashboard = lazy(() => import('./pages/PortalDashboard'))
@@ -106,6 +107,7 @@ function AppRoutes() {
         <Route path="/signup/:role" element={<AuthPage />} />
         <Route path="/forgot-password" element={<PasswordRecoveryPage />} />
         <Route path="/reset-password" element={<PasswordRecoveryPage />} />
+        <Route path="/auth/confirm-status" element={<EmailConfirmationStatusPage />} />
         <Route path="/verify/:certificateId" element={<CertificateVerificationPage />} />
         <Route path="/approval" element={<ApprovalPage />} />
         <Route path="/dashboard/admin/*" element={<RoleRoute role="admin" />} />

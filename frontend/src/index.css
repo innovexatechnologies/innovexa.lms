@@ -822,6 +822,16 @@ input:focus-visible {
   line-height: 1.7;
 }
 
+.confirmation-status-fallback {
+  margin: 16px 0 18px;
+  padding: 12px;
+  border-radius: 10px;
+  color: #71622b;
+  background: #fff8dc;
+  font-size: 12px;
+  line-height: 1.55;
+}
+
 .recovery-card .auth-back {
   margin-bottom: 28px;
 }
