@@ -50,7 +50,6 @@ import {
   type AdminOperationsSection,
 } from './AdminOperationsModule'
 import { loadAdminUnreadNotificationCount } from '../services/adminOperationsService'
-import { loadUnreadNotificationCount as loadRecipientUnreadNotificationCount } from '../services/learningWorkflowService'
 import {
   AssessmentModule,
   type AssessmentSection,
@@ -62,7 +61,6 @@ import {
 import { AttendanceModule, type AttendanceSection } from './AttendanceModule'
 import { StudentLeaveModule } from './StudentLeaveModule'
 import { AdminLeaveManagementModule, TeacherLeaveModule } from './LeaveManagementModule'
-import { CodingExerciseModule } from './CodingExerciseModule'
 import { CourseCatalogCard } from '../components/CourseCatalogCard'
 import {
   CourseEditorForm,
@@ -82,7 +80,6 @@ import {
   parseCourseCatalogItems,
   publishManagedCourse,
   removeStudentFromCourse,
-  requestCourseEnrollment as createEnrollmentRequest,
   saveCourseCategory,
   saveManagedCourse,
   updateCourseTeacher,
@@ -124,14 +121,11 @@ const navigation: Record<PortalRole, NavItem[]> = {
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { id: 'my-courses', label: 'My Courses', icon: BookOpen },
     { id: 'video-lectures', label: 'Video Lectures', icon: Video },
-    { id: 'coding-lessons', label: 'Coding Lessons', icon: Code2 },
     { id: 'study-materials', label: 'Study Materials', icon: NotebookTabs },
     { id: 'assignments', label: 'Assignments', icon: ClipboardList },
     { id: 'projects', label: 'Projects', icon: FolderKanban },
-    { id: 'coding-exercises', label: 'Coding Exercises', icon: Code2 },
     { id: 'student-submissions', label: 'Student Submissions', icon: ArrowDownToLine },
     { id: 'quizzes', label: 'Quizzes', icon: FileText },
-    { id: 'tests', label: 'Tests', icon: FileText },
     { id: 'results', label: 'Results', icon: Activity },
     { id: 'student-progress', label: 'Student Progress', icon: Activity },
     { id: 'attendance', label: 'Attendance', icon: ClipboardCheck },
@@ -140,21 +134,16 @@ const navigation: Record<PortalRole, NavItem[]> = {
     { id: 'my-leave', label: 'My Leave Requests', icon: CalendarDays },
     { id: 'announcements', label: 'Announcements', icon: Bell },
     { id: 'calendar', label: 'Calendar', icon: CalendarDays },
-    { id: 'notifications', label: 'Notifications', icon: Bell },
     { id: 'profile', label: 'Profile', icon: Settings },
   ],
   student: [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { id: 'my-courses', label: 'My Courses', icon: BookOpen },
-    { id: 'course-catalog', label: 'Course Catalog', icon: BookOpenCheck },
     { id: 'video-lectures', label: 'Video Lectures', icon: Video },
-    { id: 'coding-classroom', label: 'Coding Classroom', icon: Code2 },
     { id: 'programming-notes', label: 'Programming Notes', icon: NotebookTabs },
     { id: 'assignments', label: 'Assignments', icon: ClipboardList },
-    { id: 'coding-exercises', label: 'Coding Exercises', icon: Code2 },
     { id: 'projects', label: 'Projects', icon: FolderKanban },
     { id: 'quizzes', label: 'Quizzes', icon: FileText },
-    { id: 'tests', label: 'Tests', icon: FileText },
     { id: 'results', label: 'Results', icon: Activity },
     { id: 'course-progress', label: 'Course Progress', icon: Activity },
     { id: 'attendance', label: 'Attendance', icon: ClipboardCheck },
@@ -162,18 +151,14 @@ const navigation: Record<PortalRole, NavItem[]> = {
     { id: 'certificates', label: 'Certificates', icon: Award },
     { id: 'announcements', label: 'Announcements', icon: Bell },
     { id: 'calendar', label: 'Calendar', icon: CalendarDays },
-    { id: 'notifications', label: 'Notifications', icon: Bell },
     { id: 'my-profile', label: 'My Profile', icon: Settings },
   ],
 }
 
 const courseScopedSections = new Set([
   'video-lectures',
-  'coding-lessons',
-  'coding-classroom',
   'programming-notes',
   'study-materials',
-  'coding-exercises',
   'assignments',
   'projects',
   'my-projects',
@@ -228,12 +213,10 @@ function isLearningWorkflowSection(
 ): section is LearningWorkflowSection {
   if (role === 'student') {
     return section === 'calendar'
-      || section === 'notifications'
       || section === 'course-progress'
   }
   if (role === 'teacher') {
     return section === 'calendar'
-      || section === 'notifications'
       || section === 'student-progress'
   }
   return false
@@ -326,13 +309,11 @@ function roleHome(role: PortalRole) {
 function sectionDescription(role: PortalRole, section: string) {
   if (section === 'students') return 'Review student applications and manage learner access.'
   if (section === 'teachers') return 'Review teacher applications and manage teaching access.'
-  if (section === 'courses' || section === 'my-courses' || section === 'course-catalog') {
+  if (section === 'courses' || section === 'my-courses') {
     return role === 'teacher'
       ? 'Explore the courses assigned to you and manage their learning content.'
       : role === 'student'
-        ? section === 'course-catalog'
-          ? 'Browse published programs and request enrollment with your existing account.'
-          : 'Continue learning in your approved course enrollments.'
+        ? 'Continue learning in your approved course enrollments.'
         : 'Build your training catalog, assign instructors, and publish courses.'
   }
   if (section === 'enrollments') return 'Review requests for access to published courses.'
@@ -340,11 +321,6 @@ function sectionDescription(role: PortalRole, section: string) {
   if (section === 'video-lectures') return role === 'teacher'
     ? 'Publish and organize video lessons for your assigned courses.'
     : 'Watch course video lessons and continue at your own pace.'
-  if (section === 'coding-lessons' || section === 'coding-classroom') {
-    return role === 'teacher'
-      ? 'Create practical programming lessons for your assigned courses.'
-      : 'Practice programming with lessons from your enrolled courses.'
-  }
   if (section === 'study-materials' || section === 'programming-notes') {
     return role === 'teacher'
       ? 'Share course notes and downloadable learning materials.'
@@ -362,9 +338,6 @@ function sectionDescription(role: PortalRole, section: string) {
         ? 'Review project activity across the institute.'
         : 'Build practical projects and submit your work for review.'
   }
-  if (section === 'coding-exercises') return role === 'teacher'
-    ? 'Create exercises, review student code, and record marks and feedback.'
-    : 'Edit coding solutions, save drafts, and submit your work for review.'
   if (section === 'student-submissions') return 'Review submitted work and provide clear, timely feedback.'
   if (section.startsWith('quizzes') || section === 'quizzes-exams') {
     return role === 'teacher'
@@ -410,9 +383,7 @@ function sectionDescription(role: PortalRole, section: string) {
   if (section === 'calendar') return role === 'admin'
     ? 'Manage institute events and review course assessment deadlines.'
     : 'View institute events and deadlines for your courses.'
-  if (section === 'notifications') return role === 'admin'
-    ? 'Send account notifications and monitor delivery and read status.'
-    : 'Read account notifications and follow related portal links.'
+  if (section === 'notifications') return 'Send account notifications and monitor delivery and read status.'
   if (section === 'profile' || section === 'my-profile') return 'Keep your account details accurate and up to date.'
   if (section === 'course-progress') {
     return 'Track published lessons completed and assessments submitted in each enrolled course.'
@@ -441,10 +412,6 @@ function sectionEmptyState(role: PortalRole, section: string, selectedStatus = '
         ? 'Courses assigned by an administrator will appear here.'
         : 'Approved course enrollments will appear here.',
     },
-    'course-catalog': {
-      title: 'No published courses yet',
-      description: 'Published courses will appear here when they are available to students.',
-    },
     courses: {
       title: 'Your course catalog is ready to grow',
       description: 'Create a course, choose its category, and assign an instructor to get started.',
@@ -463,16 +430,6 @@ function sectionEmptyState(role: PortalRole, section: string, selectedStatus = '
         ? 'Publish a video lesson above to make it available to your learners.'
         : 'Video lessons for your enrolled courses will appear here.',
     },
-    'coding-lessons': {
-      title: role === 'teacher' ? 'No coding lessons yet' : 'No coding lessons available',
-      description: role === 'teacher'
-        ? 'Publish a coding lesson above to build your classroom.'
-        : 'Coding lessons for your enrolled courses will appear here.',
-    },
-    'coding-classroom': {
-      title: 'Your coding classroom is ready',
-      description: 'Lessons published for your enrolled courses will appear here.',
-    },
     'programming-notes': {
       title: 'No programming notes yet',
       description: 'Notes and learning resources from your courses will appear here.',
@@ -482,12 +439,6 @@ function sectionEmptyState(role: PortalRole, section: string, selectedStatus = '
       description: role === 'teacher'
         ? 'Share course notes and resources with your learners.'
         : 'Course notes and resources will appear here when published.',
-    },
-    'coding-exercises': {
-      title: role === 'teacher' ? 'No coding exercises yet' : 'No coding exercises available',
-      description: role === 'teacher'
-        ? 'Publish an exercise for an assigned course to get started.'
-        : 'Exercises for your enrolled courses will appear here.',
     },
     assignments: {
       title: role === 'teacher' ? 'Ready to create your first assignment?' : 'No assignments to show',
@@ -592,13 +543,11 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
   const [managedUserPassword, setManagedUserPassword] = useState('')
   const [courseEditTarget, setCourseEditTarget] = useState<CourseCatalogItem | null>(null)
   const [newCategoryName, setNewCategoryName] = useState('')
-  const [enrollmentStatus, setEnrollmentStatus] = useState<Record<string, string>>({})
   const [userDeleteTarget, setUserDeleteTarget] = useState<Row | null>(null)
   const [userDeleteError, setUserDeleteError] = useState('')
   const [deletingUser, setDeletingUser] = useState(false)
   const [announcementUnreadCount, setAnnouncementUnreadCount] = useState(0)
   const [adminNotificationUnreadCount, setAdminNotificationUnreadCount] = useState(0)
-  const [recipientNotificationUnreadCount, setRecipientNotificationUnreadCount] = useState(0)
 
   const role = profile.role
   const items = navigation[role]
@@ -649,27 +598,6 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
       void Promise.resolve().then(refreshAdminNotificationUnreadCount)
     }
   }, [refreshAdminNotificationUnreadCount, role])
-
-  const refreshRecipientNotificationUnreadCount = useCallback(async () => {
-    if (role === 'admin') return
-    try {
-      setRecipientNotificationUnreadCount(
-        await loadRecipientUnreadNotificationCount(profile.id),
-      )
-    } catch (countError) {
-      setError(
-        countError instanceof Error
-          ? countError.message
-          : 'Could not load notification read status.',
-      )
-    }
-  }, [profile.id, role])
-
-  useEffect(() => {
-    if (role !== 'admin') {
-      void Promise.resolve().then(refreshRecipientNotificationUnreadCount)
-    }
-  }, [refreshRecipientNotificationUnreadCount, role])
 
   const filteredCourses = useMemo(
     () =>
@@ -821,12 +749,15 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
     if (!supabase) return
     setRows([])
     setCourseCatalogItems([])
+    if (role === 'teacher' && section !== 'dashboard'
+        && !navigation.teacher.some((item) => item.id === section)) return
+    if (role === 'student' && section !== 'dashboard'
+        && !navigation.student.some((item) => item.id === section)) return
     if (role === 'admin' && isAdminOperationsSection(section)) return
     if (
       isLearningWorkflowSection(role, section)
       || isAttendanceSection(section)
       || isStudentLeaveSection(role, section)
-      || (section === 'coding-exercises' && (role === 'student' || role === 'teacher'))
     ) return
 
     let result:
@@ -838,13 +769,12 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
         .select('id, full_name, email, role, approval_status, unique_code, rejection_reason, created_at')
         .eq('role', section === 'students' ? 'student' : 'teacher')
         .order('created_at', { ascending: false })
-    } else if (section === 'courses' || section === 'my-courses' || section === 'course-catalog') {
+    } else if (section === 'courses' || section === 'my-courses') {
       const loadedCourses = await loadPortalCourseRows({
         role,
         profileId: profile.id,
         section,
       })
-      setEnrollmentStatus(loadedCourses.enrollmentStatus)
       setCourseCatalogItems(parseCourseCatalogItems(loadedCourses.rows))
       setRows(loadedCourses.rows)
       return
@@ -858,17 +788,13 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
         .from('modules')
         .select('id, title, description, position, is_published, course_id, course:courses(title)')
         .order('position')
-    } else if (section === 'video-lectures' || section === 'coding-lessons' ||
-               section === 'coding-classroom' || section === 'programming-notes' ||
-               section === 'study-materials' || section === 'coding-exercises') {
+    } else if (section === 'video-lectures' ||
+               section === 'programming-notes' || section === 'study-materials') {
       let query = supabase
         .from('lessons')
         .select('id, title, description, content, lesson_type, video_url, material_path, source_code_path, duration_minutes, position, is_published, module:modules!inner(course_id, course:courses(title))')
         .order('position')
       if (section === 'video-lectures') query = query.eq('lesson_type', 'video')
-      if (section === 'coding-lessons' || section === 'coding-classroom') {
-        query = query.eq('lesson_type', 'coding')
-      }
       if (section === 'programming-notes' || section === 'study-materials') {
         query = query.in('lesson_type', ['reading', 'resource'])
       }
@@ -1023,12 +949,6 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
     } else if (section === 'announcements') {
       setRows([])
       return
-    } else if (section === 'notifications') {
-      result = await supabase
-        .from('notifications')
-        .select('id, title, body, read_at, link_path, created_at')
-        .eq('recipient_id', profile.id)
-        .order('created_at', { ascending: false })
     } else if (section === 'profile' || section === 'my-profile') {
       result = await supabase
         .from('profiles')
@@ -1053,7 +973,7 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
     let nextRows = rowsFrom(result.data)
     if (
       role === 'student' &&
-      ['video-lectures', 'coding-classroom', 'programming-notes', 'coding-exercises'].includes(section)
+      ['video-lectures', 'programming-notes'].includes(section)
     ) {
       const lessonIds = nextRows.flatMap((row) => typeof row.id === 'string' ? [row.id] : [])
       const progress = lessonIds.length
@@ -1241,21 +1161,6 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
     await refresh()
   }
 
-  async function requestEnrollment(courseId: string) {
-    if (!supabase) return
-    setSaving(true)
-    setError('')
-    try {
-      await createEnrollmentRequest(courseId, profile.id)
-      setNotice('Enrollment request sent for administrator review.')
-      setEnrollmentStatus((previous) => ({ ...previous, [courseId]: 'pending' }))
-    } catch (requestError) {
-      setError(courseErrorMessage(requestError))
-    } finally {
-      setSaving(false)
-    }
-  }
-
   async function saveCourse(values: CourseEditorValues) {
     setSaving(true)
     setError('')
@@ -1374,7 +1279,6 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
       return ['certificate_id', 'student', 'course', 'completion_date', 'status']
     }
     if (section === 'announcements') return ['title', 'course', 'published_at', 'body']
-    if (section === 'notifications') return ['title', 'created_at', 'read_at', 'body']
     if (section === 'settings') return ['key', 'value', 'updated_at']
     if (section === 'profile' || section === 'my-profile') {
       return ['full_name', 'unique_code', 'email', 'role', 'approval_status', 'created_at']
@@ -1485,9 +1389,6 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
               )}
               {id === 'notifications' && adminNotificationUnreadCount > 0 && (
                 <span className="sidebar-unread-badge">{adminNotificationUnreadCount}</span>
-              )}
-              {id === 'notifications' && recipientNotificationUnreadCount > 0 && (
-                <span className="sidebar-unread-badge">{recipientNotificationUnreadCount}</span>
               )}
             </NavLink>
           ))}
@@ -1934,7 +1835,7 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
                 <div className="empty-state">
                   <BookOpen size={25} />
                   <strong>No enrolled courses yet</strong>
-                  <span>Approved course enrollments will appear here. Browse the Course Catalog to request access.</span>
+                  <span>Approved course enrollments will appear here. Contact an administrator to request access.</span>
                 </div>
               ) : courseCatalogItems.map((course) => (
                 <CourseCatalogCard
@@ -1943,7 +1844,7 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
                     onClick: () => {
                       setSelectedCategory(course.categoryId)
                       setSelectedCourse(course.id)
-                      navigate(`${dashboardBase}/coding-classroom`)
+                      navigate(`${dashboardBase}/video-lectures`)
                     },
                   }}
                   course={course}
@@ -1951,55 +1852,6 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
                   statusLabel="Enrolled"
                 />
               ))}
-            </section>
-          )}
-
-          {section === 'course-catalog' && role === 'student' && (
-            <section className="course-card-grid">
-              {loading ? (
-                <div className="empty-state">Loading course catalog…</div>
-              ) : rows.length === 0 ? (
-                <div className="empty-state">
-                  <BookOpen size={25} />
-                  <strong>No published courses yet</strong>
-                  <span>Published courses will appear here when they are available to students.</span>
-                </div>
-              ) : courseCatalogItems.map((course) => {
-                const courseId = course.id
-                const status = enrollmentStatus[courseId]
-                const action = status === 'approved'
-                  ? {
-                      label: 'Open course',
-                      onClick: () => {
-                        setSelectedCategory(course.categoryId)
-                        setSelectedCourse(courseId)
-                        navigate(`${dashboardBase}/coding-classroom`)
-                      },
-                    }
-                  : !status
-                    ? {
-                        label: 'Request enrollment',
-                        disabled: saving,
-                        onClick: () => void requestEnrollment(courseId),
-                      }
-                    : undefined
-                const label = status === 'approved'
-                  ? 'Enrolled'
-                  : status === 'pending'
-                    ? 'Request pending'
-                    : status === 'rejected'
-                      ? 'Request declined'
-                      : 'Available to enroll'
-                return (
-                  <CourseCatalogCard
-                    action={action}
-                    course={course}
-                    key={courseId}
-                    statusLabel={label}
-                    statusTone={status || 'available'}
-                  />
-                )
-              })}
             </section>
           )}
 
@@ -2106,15 +1958,9 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
           {isLearningWorkflowSection(role, section) && (
             <section className="data-panel learning-workflow-panel">
               <LearningWorkflowModule
-                onNotificationsChanged={() => void refreshRecipientNotificationUnreadCount()}
                 profile={profile}
                 section={section}
               />
-            </section>
-          )}
-          {section === 'coding-exercises' && (role === 'student' || role === 'teacher') && (
-            <section className="data-panel coding-exercise-module-panel">
-              <CodingExerciseModule profile={profile} role={role} />
             </section>
           )}
           {role === 'admin' && isAdminOperationsSection(section) && (
@@ -2134,7 +1980,6 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
             !isAdminLeaveSection(role, section) &&
             !(role === 'teacher' && section === 'my-leave') &&
             !isLearningWorkflowSection(role, section) &&
-            !(section === 'coding-exercises' && (role === 'student' || role === 'teacher')) &&
             !(role === 'admin' && isAdminOperationsSection(section)) &&
             !(section === 'announcements') &&
             !(section === 'certificates') &&
@@ -2142,7 +1987,6 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
             !(section === 'courses' && role === 'admin') &&
             !(section === 'my-courses' && role === 'teacher') &&
             !(section === 'my-courses' && role === 'student') &&
-            !(section === 'course-catalog' && role === 'student') &&
             !(section === 'enrollments' && role === 'admin') && (
               <section className="data-panel">
                 <div className="panel-heading">
@@ -2241,33 +2085,20 @@ function DashboardContent({ profile }: { profile: UserProfile }) {
                 )}
                 {[
                   'video-lectures',
-                  'coding-lessons',
                   'study-materials',
-                  'coding-exercises',
                 ].includes(section) && role === 'teacher' && (
                   <LessonCreator
                     courses={courses}
-                    initialType={
-                      section === 'video-lectures'
-                        ? 'video'
-                        : section === 'coding-lessons' || section === 'coding-exercises'
-                          ? 'coding'
-                          : 'reading'
-                    }
+                    initialType={section === 'video-lectures' ? 'video' : 'reading'}
                     preselectedCourse={selectedCourse}
                     onCreated={() => void refresh()}
                   />
                 )}
                 {[
                   'video-lectures',
-                  'coding-classroom',
                   'programming-notes',
-                  'coding-exercises',
                 ].includes(section) && role === 'student' ? (
                   <>
-                    {section === 'coding-classroom' && (
-                      <CodingExerciseModule profile={profile} role="student" />
-                    )}
                     <div className="work-card-list">
                       {loading ? (
                         <div className="table-loading" role="status">

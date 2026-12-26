@@ -36,7 +36,7 @@ export function LearningWorkflowModule({
 }: {
   profile: UserProfile
   section: LearningWorkflowSection
-  onNotificationsChanged: () => void
+  onNotificationsChanged?: () => void
 }) {
   if (section === 'calendar') return <LearningCalendar />
   if (section === 'notifications') {
@@ -68,7 +68,7 @@ function LearningNotifications({
   onChanged,
 }: {
   profileId: string
-  onChanged: () => void
+  onChanged?: () => void
 }) {
   const [items, setItems] = useState<LearningNotification[]>([])
   const [loading, setLoading] = useState(true)
@@ -116,7 +116,7 @@ function LearningNotifications({
     try {
       await markLearningNotificationRead(item.id)
       refresh()
-      onChanged()
+      onChanged?.()
     } catch (markError) {
       setError(markError instanceof Error ? markError.message : 'Could not mark notification as read.')
     } finally {
