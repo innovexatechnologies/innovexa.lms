@@ -25,6 +25,7 @@ export type ApprovalStatus = 'pending' | 'approved' | 'rejected' | 'suspended'
 export interface UserProfile {
   id: string
   full_name: string
+  father_name: string | null
   email: string
   role: PortalRole
   approval_status: ApprovalStatus
@@ -55,6 +56,7 @@ export function parseUserProfile(value: unknown): UserProfile {
   if (
     typeof profile.id !== 'string' ||
     typeof profile.full_name !== 'string' ||
+    (profile.father_name !== null && typeof profile.father_name !== 'string') ||
     typeof profile.email !== 'string' ||
     !isPortalRole(profile.role) ||
     !isApprovalStatus(profile.approval_status) ||
@@ -69,6 +71,10 @@ export function parseUserProfile(value: unknown): UserProfile {
   return {
     id: profile.id,
     full_name: profile.full_name,
+    father_name:
+      typeof profile.father_name === 'string' && profile.father_name.trim()
+        ? profile.father_name.trim()
+        : null,
     email: profile.email,
     role: profile.role,
     approval_status: profile.approval_status,

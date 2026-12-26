@@ -88,7 +88,7 @@ export async function completeEmailConfirmation(): Promise<UserProfile> {
 
     const profileResult = await client
       .from('profiles')
-      .select('id,full_name,email,role,approval_status,unique_code,rejection_reason,avatar_path')
+      .select('id,full_name,father_name,email,role,approval_status,unique_code,rejection_reason,avatar_path')
       .eq('id', data.session.user.id)
       .maybeSingle()
     if (profileResult.error) throw profileResult.error
@@ -154,7 +154,7 @@ export async function loadAccessRequestProfile(
   const client = requireClient()
   const { data, error } = await client
     .from('profiles')
-    .select('id,full_name,email,role,approval_status,unique_code,rejection_reason,avatar_path')
+    .select('id,full_name,father_name,email,role,approval_status,unique_code,rejection_reason,avatar_path')
     .eq('id', userId)
     .maybeSingle()
   if (error) throw error

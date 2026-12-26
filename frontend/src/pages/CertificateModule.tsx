@@ -13,11 +13,15 @@ import QRCode from 'qrcode'
 import type { PortalRole, UserProfile } from '../lib/supabase'
 import {
   approveCertificate,
+  bulkIssueCertificateOverrides,
   createCertificateSignedUrl,
+  downloadCertificatePng,
+  issueCertificateOverride,
   loadCertificateBatches,
   loadCertificateEligibleStudents,
   loadCertificates,
   rejectCertificate,
+  reissueCertificate,
   requestCertificate,
   revokeCertificate,
   type CertificateBatch,
@@ -120,6 +124,23 @@ export function CertificateModule({
     } catch (revokeError) {
       setError(revokeError instanceof Error ? revokeError.message : 'Could not revoke the certificate.')
     }
+
+  }
+
+  async function reissue(record: CertificateRecord, reason: string) {
+    setError('')
+    setNotice('')
+    try {
+      await reissueCertificate(record.id, reason)
+      setNotice('Certificate reissued with a clean audit trail.')
+      refresh()
+    } catch (reissueError) {
+      setError(
+        reissueError instanceof Error
+          ? reissueError.message
+          : 'Could not reissue the certificate.',
+      )
+    }
   }
 
   if (loading) {
@@ -193,6 +214,7 @@ export function CertificateModule({
               key={record.id}
               onApprove={role === 'admin' ? () => void approve(record) : undefined}
               onReject={role === 'admin' ? (reason) => void reject(record, reason) : undefined}
+              onReissue={role === 'admin' ? (reason) => void reissue(record, reason) : undefined}
               onRevoke={role === 'admin' ? (reason) => void revoke(record, reason) : undefined}
               record={record}
               role={role}
@@ -210,15 +232,17 @@ function CertificateCard({
   onApprove,
   onReject,
   onRevoke,
+  onReissue,
 }: {
   record: CertificateRecord
   role: PortalRole
   onApprove?: () => void
   onReject?: (reason: string) => void
   onRevoke?: (reason: string) => void
+  onReissue?: (reason: string) => void
 }) {
   const [reason, setReason] = useState('')
-  const [action, setAction] = useState<'reject' | 'revoke' | null>(null)
+  const [action, setAction] = useState<'reject' | 'revoke' | 'reissue' | null>(null)
   const [qrUrl, setQrUrl] = useState('')
   const [downloadError, setDownloadError] = useState('')
 
@@ -244,6 +268,7 @@ function CertificateCard({
       setDownloadError('The PDF is not available yet.')
       return
     }
+
     try {
       const url = await createCertificateSignedUrl(record.storage_path)
       window.open(url, '_blank', 'noopener,noreferrer')
@@ -252,6 +277,19 @@ function CertificateCard({
         downloadErrorValue instanceof Error
           ? downloadErrorValue.message
           : 'Could not open the certificate PDF.',
+      )
+    }
+  }
+
+  async function downloadPng() {
+    setDownloadError('')
+    try {
+      await downloadCertificatePng(record)
+    } catch (pngError) {
+      setDownloadError(
+        pngError instanceof Error
+          ? pngError.message
+          : 'Could not generate the PNG certificate.',
       )
     }
   }
@@ -285,6 +323,10 @@ function CertificateCard({
       <dl className="certificate-module-details">
         <div><dt>Certificate code</dt><dd>{record.certificate_code ?? 'Pending generation'}</dd></div>
         <div><dt>Completion date</dt><dd>{formatDate(record.completion_date)}</dd></div>
+        <div><dt>Issue date</dt><dd>{formatDate(record.issued_at)}</dd></div>
+        {record.father_name_snapshot && (
+          <div><dt>Father / guardian</dt><dd>{record.father_name_snapshot}</dd></div>
+        )}
         <div><dt>Final result</dt><dd>
           {record.final_percentage !== null ? `${record.final_percentage.toFixed(2)}%` : '—'}
           {record.final_grade ? ` · ${record.final_grade}` : ''}
@@ -294,6 +336,9 @@ function CertificateCard({
         )}
         {record.revoke_reason && (
           <div><dt>Revoke reason</dt><dd>{record.revoke_reason}</dd></div>
+        )}
+        {record.issued_by_override && record.override_reason && (
+          <div><dt>Admin override</dt><dd>{record.override_reason}</dd></div>
         )}
       </dl>
 
@@ -313,9 +358,14 @@ function CertificateCard({
       {downloadError && <div className="notice notice-error" role="alert">{downloadError}</div>}
 
       {role === 'student' && record.status === 'approved' && (
-        <button className="dashboard-primary-button" onClick={() => void download()} type="button">
-          <ArrowDownToLine size={15} /> Download PDF
-        </button>
+        <div className="certificate-module-actions">
+          <button className="dashboard-primary-button" onClick={() => void download()} type="button">
+            <ArrowDownToLine size={15} /> Download PDF
+          </button>
+          <button className="dashboard-secondary-button" onClick={() => void downloadPng()} type="button">
+            <ArrowDownToLine size={15} /> Download PNG
+          </button>
+        </div>
       )}
 
       {role === 'admin' && record.status === 'pending_approval' && (
@@ -345,6 +395,13 @@ function CertificateCard({
           >
             <X size={15} /> Revoke certificate
           </button>
+          <button
+            className="dashboard-secondary-button"
+            onClick={() => setAction('reissue')}
+            type="button"
+          >
+            Reissue clean copy
+          </button>
         </div>
       )}
 
@@ -356,11 +413,16 @@ function CertificateCard({
             if (!reason.trim()) return
             if (action === 'reject') onReject?.(reason)
             if (action === 'revoke') onRevoke?.(reason)
+            if (action === 'reissue') onReissue?.(reason)
             setAction(null)
           }}
         >
           <label>
-            {action === 'reject' ? 'Rejection reason' : 'Revoke reason'}
+            {action === 'reject'
+              ? 'Rejection reason'
+              : action === 'reissue'
+                ? 'Reissue reason'
+                : 'Revoke reason'}
             <textarea
               maxLength={500}
               onChange={(event) => setReason(event.target.value)}
@@ -397,6 +459,8 @@ function CertificateRequestForm({
   const [batchId, setBatchId] = useState('')
   const [studentId, setStudentId] = useState('')
   const [certificateType, setCertificateType] = useState<CertificateType>('completion')
+  const [overrideReason, setOverrideReason] = useState('')
+  const [issueToAll, setIssueToAll] = useState(false)
   const [saving, setSaving] = useState(false)
   const [loadingBatches, setLoadingBatches] = useState(true)
   const [loadingStudents, setLoadingStudents] = useState(false)
@@ -462,11 +526,44 @@ function CertificateRequestForm({
     setSaving(true)
     setError('')
     try {
-      await requestCertificate({
-        studentId,
-        batchId,
-        certificateType,
-      })
+      const selectedStudent = students.find((student) => student.id === studentId)
+      if (!issueToAll && !selectedStudent?.father_name) {
+        throw new Error(
+          'The selected student must complete their Father / guardian name before certificate issuance.',
+        )
+      }
+      const missingFatherNames = students.filter((student) => !student.father_name)
+      if (issueToAll && missingFatherNames.length) {
+        throw new Error(
+          `Complete Father / guardian name for ${missingFatherNames.length} student(s) before batch issuance.`,
+        )
+      }
+      if (role === 'admin') {
+        if (!overrideReason.trim()) {
+          throw new Error('Enter a reason for the administrator override.')
+        }
+        if (issueToAll) {
+          await bulkIssueCertificateOverrides({
+            batchId,
+            certificateType,
+            overrideReason,
+            studentIds: students.map((student) => student.id),
+          })
+        } else {
+          await issueCertificateOverride({
+            studentId,
+            batchId,
+            certificateType,
+            overrideReason,
+          })
+        }
+      } else {
+        await requestCertificate({
+          studentId,
+          batchId,
+          certificateType,
+        })
+      }
       onCreated()
       setStudents((current) => current.filter((student) => student.id !== studentId))
       setStudentId('')
@@ -501,7 +598,7 @@ function CertificateRequestForm({
       <label>
         Approved student
         <select
-          disabled={!batchId || loadingStudents || !students.length}
+          disabled={!batchId || loadingStudents || !students.length || issueToAll}
           onChange={(event) => setStudentId(event.target.value)}
           required
           value={studentId}
@@ -512,10 +609,21 @@ function CertificateRequestForm({
           {students.map((student) => (
             <option key={student.id} value={student.id}>
               {student.full_name}{student.unique_code ? ` · ${student.unique_code}` : ''}
+              {!student.father_name ? ' · Father / guardian name required' : ''}
             </option>
           ))}
         </select>
       </label>
+      {role === 'admin' && (
+        <label className="certificate-confirmation">
+          <input
+            checked={issueToAll}
+            onChange={(event) => setIssueToAll(event.target.checked)}
+            type="checkbox"
+          />
+          Issue override to every approved student in this batch
+        </label>
+      )}
       <label>
         Type
         <select
@@ -527,8 +635,22 @@ function CertificateRequestForm({
           <option value="participation">Participation</option>
         </select>
       </label>
+      {role === 'admin' && (
+        <label className="dashboard-form-wide">
+          Override reason
+          <textarea
+            maxLength={500}
+            onChange={(event) => setOverrideReason(event.target.value)}
+            required
+            rows={3}
+            value={overrideReason}
+          />
+        </label>
+      )}
       <button className="dashboard-primary-button" disabled={saving} type="submit">
-        <Eye size={15} /> {role === 'admin' ? 'Create approval request' : 'Recommend'}
+        <Eye size={15} /> {role === 'admin'
+          ? issueToAll ? 'Issue batch overrides' : 'Issue administrator override'
+          : 'Recommend'}
       </button>
     </form>
   )

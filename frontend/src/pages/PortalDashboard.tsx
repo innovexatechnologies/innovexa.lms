@@ -4460,6 +4460,7 @@ function ProfileEditor({ profile }: { profile: UserProfile }) {
   const { refreshProfile } = useAuth()
   const avatarInputRef = useRef<HTMLInputElement>(null)
   const [fullName, setFullName] = useState(profile.full_name)
+  const [fatherName, setFatherName] = useState(profile.father_name ?? '')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -4487,11 +4488,15 @@ function ProfileEditor({ profile }: { profile: UserProfile }) {
     try {
       const { error: updateError } = await supabase
         .from('profiles')
-        .update({ full_name: fullName.trim() })
+        .update({
+          full_name: fullName.trim(),
+          father_name: fatherName.trim() || null,
+        })
         .eq('id', profile.id)
       if (updateError) throw updateError
       const updatedProfile = await refreshProfile()
       setFullName(updatedProfile.full_name)
+      setFatherName(updatedProfile.father_name ?? '')
       setNotice('Profile updated.')
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : 'Could not update your profile.')
@@ -4605,6 +4610,15 @@ function ProfileEditor({ profile }: { profile: UserProfile }) {
           onChange={(event) => setFullName(event.target.value)}
           required
           value={fullName}
+        />
+      </label>
+      <label>
+        Father / guardian name
+        <input
+          maxLength={120}
+          onChange={(event) => setFatherName(event.target.value)}
+          placeholder="Required for certificate issuance"
+          value={fatherName}
         />
       </label>
       <label>

@@ -91,8 +91,8 @@ Deno.serve(async (request: Request) => {
     .from('certificates')
     .select(`
       batch_id,student_id,certificate_code,certificate_type,
-      student_name_snapshot,course_title_snapshot,batch_name_snapshot,
-      final_percentage,final_grade,completion_date,storage_path
+      student_name_snapshot,father_name_snapshot,course_title_snapshot,batch_name_snapshot,
+      final_percentage,final_grade,completion_date,issued_at,storage_path
     `)
     .eq('id', certificateId)
     .maybeSingle()
@@ -122,6 +122,13 @@ Deno.serve(async (request: Request) => {
   pdf.setDrawColor(19, 145, 139)
   pdf.setLineWidth(0.55)
   pdf.rect(13, 13, 271, 184)
+  pdf.setTextColor(232, 237, 239)
+  pdf.setFont('helvetica', 'bold')
+  pdf.setFontSize(42)
+  pdf.text('INNOVEXA.LMS', 148.5, 116, {
+    align: 'center',
+    angle: 0,
+  })
   pdf.setTextColor(10, 35, 58)
   pdf.setFont('helvetica', 'bold')
   pdf.setFontSize(15)
@@ -149,22 +156,33 @@ Deno.serve(async (request: Request) => {
   pdf.text(certificate.student_name_snapshot, 148.5, 103, { align: 'center' })
   pdf.setFont('helvetica', 'normal')
   pdf.setTextColor(78, 104, 123)
+  pdf.setFontSize(9)
+  pdf.text(
+    certificate.father_name_snapshot
+      ? `Son/Daughter of ${certificate.father_name_snapshot}`
+      : 'Father / guardian name unavailable',
+    148.5,
+    111,
+    { align: 'center' },
+  )
+  pdf.setFont('helvetica', 'normal')
+  pdf.setTextColor(78, 104, 123)
   pdf.setFontSize(11)
-  pdf.text('for successfully completing', 148.5, 117, { align: 'center' })
+  pdf.text('has successfully completed', 148.5, 123, { align: 'center' })
   pdf.setFont('helvetica', 'bold')
   pdf.setTextColor(19, 120, 116)
   pdf.setFontSize(18)
-  pdf.text(certificate.course_title_snapshot, 148.5, 131, { align: 'center' })
+  pdf.text(certificate.course_title_snapshot, 148.5, 137, { align: 'center' })
   pdf.setFont('helvetica', 'normal')
   pdf.setTextColor(78, 104, 123)
   pdf.setFontSize(10)
-  pdf.text(`Batch: ${certificate.batch_name_snapshot}`, 148.5, 141, { align: 'center' })
-  pdf.text(`Completed on ${certificate.completion_date}`, 148.5, 149, { align: 'center' })
+  pdf.text(`Batch: ${certificate.batch_name_snapshot}`, 148.5, 147, { align: 'center' })
+  pdf.text(`Completed on ${certificate.completion_date}`, 148.5, 155, { align: 'center' })
   if (certificate.final_percentage !== null) {
     pdf.text(
       `Final result: ${certificate.final_percentage}%${certificate.final_grade ? ` · ${certificate.final_grade}` : ''}`,
       148.5,
-      157,
+      163,
       { align: 'center' },
     )
   }
@@ -182,6 +200,16 @@ Deno.serve(async (request: Request) => {
   pdf.text('SCAN TO VERIFY', 254.5, 184, { align: 'center' })
   pdf.setFontSize(8)
   pdf.text(`CERTIFICATE ID  ${certificateCode}`, 148.5, 190, { align: 'center' })
+  pdf.setFontSize(7)
+  pdf.text(`VERIFY  ${verificationUrl}`, 148.5, 196, { align: 'center' })
+  pdf.text(
+    `ISSUE DATE  ${certificate.issued_at
+      ? new Date(certificate.issued_at).toISOString().slice(0, 10)
+      : certificate.completion_date}`,
+    148.5,
+    201,
+    { align: 'center' },
+  )
 
   const pdfBuffer = pdf.output('arraybuffer')
   const upload = await adminClient.storage
