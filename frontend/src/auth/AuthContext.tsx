@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import {
   parseUserProfile,
@@ -22,15 +22,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<UserProfile | null>(null)
   const [loading, setLoading] = useState(Boolean(supabase))
   const [error, setError] = useState<string | null>(supabaseConfigurationError)
+  const knownUserIdRef = useRef<string | null | undefined>(undefined)
+  const authStateVersionRef = useRef(0)
 
   const loadProfile = useCallback(async (
     currentSession: Session | null,
     throwOnFailure = false,
+    authStateVersion?: number,
   ) => {
+    const isCurrentAuthState = () =>
+      authStateVersion === undefined || authStateVersion === authStateVersionRef.current
     const fail = (message: string) => {
-      setProfile(null)
-      setError(message)
-      setLoading(false)
+      if (isCurrentAuthState()) {
+        setProfile(null)
+        setError(message)
+        setLoading(false)
+      }
       if (throwOnFailure) throw new Error(message)
       return null
     }
@@ -59,6 +66,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     try {
       const nextProfile = parseUserProfile(data)
+      if (!isCurrentAuthState()) return null
       setProfile(nextProfile)
       setError(null)
       setLoading(false)
@@ -83,32 +91,46 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      const nextUserId = nextSession?.user.id ?? null
+      if (knownUserIdRef.current !== undefined && knownUserIdRef.current === nextUserId) {
+        return
+      }
+
+      knownUserIdRef.current = nextUserId
+      const authStateVersion = ++authStateVersionRef.current
       setSession(nextSession)
       if (!nextSession) {
+        if (profileLoadTimer) clearTimeout(profileLoadTimer)
+        profileLoadTimer = undefined
         setProfile(null)
         setError(null)
         setLoading(false)
         return
       }
 
+      setProfile(null)
+      setError(null)
       setLoading(true)
       if (profileLoadTimer) clearTimeout(profileLoadTimer)
       profileLoadTimer = setTimeout(() => {
-        if (active) void loadProfile(nextSession)
+        if (active) void loadProfile(nextSession, false, authStateVersion)
       }, 0)
     })
 
     void supabase.auth.getSession().then(({ data, error: sessionError }) => {
       if (!active) return
+      if (knownUserIdRef.current !== undefined) return
       if (sessionError) {
         setError(`Could not restore your session: ${sessionError.message}`)
         setLoading(false)
         return
       }
 
+      knownUserIdRef.current = data.session?.user.id ?? null
+      const authStateVersion = ++authStateVersionRef.current
       setSession(data.session)
       if (data.session) {
-        void loadProfile(data.session)
+        void loadProfile(data.session, false, authStateVersion)
       } else {
         setLoading(false)
       }
@@ -116,6 +138,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     return () => {
       active = false
+      authStateVersionRef.current += 1
+      knownUserIdRef.current = undefined
       if (profileLoadTimer) clearTimeout(profileLoadTimer)
       subscription.unsubscribe()
     }
@@ -123,10 +147,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const refreshProfile = useCallback(
     async (sessionOverride?: Session | null) => {
-      const nextProfile = await loadProfile(
-        sessionOverride === undefined ? session : sessionOverride,
-        true,
-      )
+      const currentSession = sessionOverride === undefined ? session : sessionOverride
+      const nextUserId = currentSession?.user.id ?? null
+      let authStateVersion = authStateVersionRef.current
+      if (knownUserIdRef.current !== nextUserId) {
+        knownUserIdRef.current = nextUserId
+        authStateVersion = ++authStateVersionRef.current
+        setSession(currentSession)
+        setProfile(null)
+        setError(null)
+        setLoading(true)
+      }
+      const nextProfile = await loadProfile(currentSession, true, authStateVersion)
       if (!nextProfile) throw new Error('Your account profile could not be loaded.')
       return nextProfile
     },
